@@ -6,6 +6,7 @@ import com.example.librarysync.data.PersistedAppState
 import com.example.librarysync.data.SessionStorage
 import com.example.librarysync.data.SteamRepository
 import com.example.librarysync.data.GogRepository
+import com.example.librarysync.data.GogSessionExpiredException
 import com.example.librarysync.data.createPlatformSessionStorage
 import com.example.librarysync.domain.model.AppDestination
 import com.example.librarysync.domain.model.Game
@@ -40,6 +41,7 @@ data class LibraryUiState(
     val selectedGame: Game? = null,
     val isSyncingAll: Boolean = false,
     val showSteamLoginDialog: Boolean = false,
+    val showGogLoginDialog: Boolean = false,
     val errorMessage: String? = null,
     val platformGameCounts: Map<GamePlatform, Int> = emptyMap(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -77,6 +79,7 @@ class LibrarySyncViewModel(
     private val isSyncingSteamFlow = MutableStateFlow(false)
     private val isSyncingGogFlow = MutableStateFlow(false)
     private val showSteamLoginDialogFlow = MutableStateFlow(false)
+    private val showGogLoginDialogFlow = MutableStateFlow(false)
     private val errorMessageFlow = MutableStateFlow<String?>(null)
     private val themeModeFlow = MutableStateFlow(initialPersisted.themeMode)
     private val dynamicColorFlow = MutableStateFlow(initialPersisted.dynamicColor)
@@ -114,6 +117,7 @@ class LibrarySyncViewModel(
         isSyncingGogFlow,
         showSteamLoginDialogFlow,
         errorMessageFlow,
+        showGogLoginDialogFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val games = values[0] as List<Game>
@@ -126,6 +130,7 @@ class LibrarySyncViewModel(
         val isSyncingGog = values[7] as Boolean
         val showSteamLogin = values[8] as Boolean
         val errorMessage = values[9] as String?
+        val showGogLogin = values[10] as Boolean
 
         buildUiState(
             games = games,
@@ -137,6 +142,7 @@ class LibrarySyncViewModel(
             isSyncingSteam = isSyncingSteam,
             isSyncingGog = isSyncingGog,
             showSteamLogin = showSteamLogin,
+            showGogLogin = showGogLogin,
             errorMessage = errorMessage,
         )
     }.stateIn(
@@ -184,6 +190,7 @@ class LibrarySyncViewModel(
         isSyncingSteam: Boolean,
         isSyncingGog: Boolean,
         showSteamLogin: Boolean,
+        showGogLogin: Boolean = false,
         errorMessage: String?,
     ): LibraryUiState {
         val connections = GamePlatform.supported.map { platform ->
@@ -265,6 +272,7 @@ class LibrarySyncViewModel(
             selectedGame = visibleGamesByConnection.find { it.id == selectedGameId },
             isSyncingAll = isSyncingSteam || isSyncingGog,
             showSteamLoginDialog = showSteamLogin,
+            showGogLoginDialog = showGogLogin,
             errorMessage = errorMessage,
             platformGameCounts = platformCounts,
             themeMode = prefs.themeMode,
@@ -351,6 +359,12 @@ class LibrarySyncViewModel(
                 persistCurrentState()
             },
             onFailure = { error ->
+                if (error is GogSessionExpiredException) {
+                    // The cookies no longer work, so the cached GOG rows are not trustworthy.
+                    gamesFlow.update { current -> current.filterNot { GamePlatform.GOG in it.platforms } }
+                    gogSessionFlow.value = null
+                    persistCurrentState()
+                }
                 errorMessageFlow.value = "Failed to sync GOG: ${error.message}"
             }
         )
@@ -369,6 +383,42 @@ class LibrarySyncViewModel(
     fun reportSteamLoginError(message: String) {
         showSteamLoginDialogFlow.value = false
         errorMessageFlow.value = message
+    }
+
+    fun openGogLogin() {
+        errorMessageFlow.value = null
+        showGogLoginDialogFlow.value = true
+    }
+
+    fun dismissGogLogin() {
+        showGogLoginDialogFlow.value = false
+    }
+
+    fun completeGogLogin(cookies: String) {
+        showGogLoginDialogFlow.value = false
+        if (isSyncingGogFlow.value) return
+
+        viewModelScope.launch {
+            isSyncingGogFlow.value = true
+            errorMessageFlow.value = null
+            gogRepository.fetchAccount(cookies).fold(
+                onSuccess = { account ->
+                    val session = GogSession(
+                        accountId = account.userId,
+                        username = account.username,
+                        cookies = cookies,
+                        lastSyncedLabel = "Never",
+                    )
+                    gogSessionFlow.value = session
+                    persistCurrentState()
+                    performGogSync(session)
+                },
+                onFailure = { throwable ->
+                    errorMessageFlow.value = throwable.message ?: "GOG sign-in failed."
+                    isSyncingGogFlow.value = false
+                },
+            )
+        }
     }
 
     fun completeSteamLogin(loginResult: SteamLoginResult) {
@@ -422,14 +472,13 @@ class LibrarySyncViewModel(
         } else if (platform == GamePlatform.GOG) {
             val session = gogSessionFlow.value
             if (isSyncingGogFlow.value) return
+            if (session == null) {
+                openGogLogin()
+                return
+            }
             viewModelScope.launch {
                 isSyncingGogFlow.value = true
                 errorMessageFlow.value = null
-                if (session == null) {
-                    isSyncingGogFlow.value = false
-                    errorMessageFlow.value = "GOG is not connected yet."
-                    return@launch
-                }
                 performGogSync(session)
             }
         }
