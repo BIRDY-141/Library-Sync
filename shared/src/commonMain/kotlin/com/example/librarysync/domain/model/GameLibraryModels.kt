@@ -210,4 +210,6 @@ data class PlatformConnection(
     val avatarUrl: String? = null,
     val lastSyncedLabel: String? = null,
     val isSyncing: Boolean = false,
+    // Shown under the card while a platform's fetch is worth explaining (GOG).
+    val diagnostics: String? = null,
 )

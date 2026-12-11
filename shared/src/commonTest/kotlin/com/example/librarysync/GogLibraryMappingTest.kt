@@ -58,6 +58,35 @@ class GogLibraryMappingTest {
     }
 
     @Test
+    fun aBareImageHashBecomesTheCardImageGogActuallyServes() {
+        // GOG sends "//images-2.gog.com/<hash>", and that host does not serve the hash alone.
+        // The working shape is images.gog-statics.com/<hash>_product_card_v2_mobile_slider_639.jpg
+        val hash = "06ec2f91e7f4a4b372c947307da3a6814b1c190be3fc1f4535ed9c2049c13dae"
+        assertEquals(
+            "https://images.gog-statics.com/" + hash + "_product_card_v2_mobile_slider_639.jpg",
+            GogRepository.coverUrlFor("//images-2.gog.com/" + hash),
+        )
+        assertEquals(
+            "https://images.gog-statics.com/" + hash + "_product_card_v2_mobile_slider_639.jpg",
+            GogRepository.coverUrlFor("https://images-2.gog.com/" + hash + "_product_card_v2_thumbnail_180.jpg"),
+        )
+    }
+
+    @Test
+    fun coverFallsBackToWhicheverImageFieldArrives() {
+        val fromHorizontal = GogProductDto(
+            id = 1,
+            title = "Game",
+            image = "",
+            coverHorizontal = "//images-3.gog.com/abcdefabcdefabcdefabcdefabcdefab",
+        )
+        assertEquals(
+            "https://images.gog-statics.com/abcdefabcdefabcdefabcdefabcdefab_product_card_v2_mobile_slider_639.jpg",
+            with(GogRepository) { fromHorizontal.toGame(emptySet()) }.coverUrl,
+        )
+    }
+
+    @Test
     fun coverUrlsAreNormalisedFromTheShapesGogSends() {
         assertEquals("https://images-2.gog.com/abc", GogRepository.coverUrlFor("//images-2.gog.com/abc"))
         assertEquals("https://images.gog.com/abc", GogRepository.coverUrlFor("/abc"))

@@ -14,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 
 /**
  * GOG sign-in: the user signs in on gog.com inside a real browser view, and we keep the session
@@ -36,6 +38,19 @@ actual fun GogLoginDialog(
     onError: (String) -> Unit,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var finished by remember { mutableStateOf(false) }
+
+    // Finishing should not need a tap: the moment the session cookie lands, the sign-in is done.
+    LaunchedEffect(Unit) {
+        while (!finished) {
+            delay(700)
+            val cookies = collectGogCookies()
+            if (cookies.contains("gog-al=") || cookies.contains("gog_us=")) {
+                finished = true
+                onGogSignedIn(cookies)
+            }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -58,12 +73,14 @@ actual fun GogLoginDialog(
                         modifier = Modifier.padding(8.dp).weight(1f),
                     )
                     TextButton(onClick = onDismiss) { Text("Cancel") }
+                    // Fallback only: the dialog closes itself as soon as the session appears.
                     TextButton(
                         onClick = {
                             val cookies = collectGogCookies()
                             if (cookies.isBlank()) {
                                 onError("No GOG session found yet. Finish signing in, then tap Done.")
                             } else {
+                                finished = true
                                 onGogSignedIn(cookies)
                             }
                         },
@@ -81,7 +98,8 @@ actual fun GogLoginDialog(
                             webViewClient = WebViewClient()
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                            loadUrl("https://www.gog.com/")
+                            // Straight to GOG's own sign-in page, not the storefront.
+                            loadUrl("https://login.gog.com/login")
                             webView = this
                         }
                     },
