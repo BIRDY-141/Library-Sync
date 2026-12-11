@@ -1,6 +1,7 @@
 package com.example.librarysync.ui.components
 
 import android.webkit.CookieManager
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
@@ -93,8 +94,24 @@ actual fun GogLoginDialog(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
                         WebView(context).apply {
+                            // GOG's login page is a normal web app that expects a real browser
+                            // viewport. Without the wide-viewport pair it lays out at its own
+                            // width and renders as one giant input and one giant button, which
+                            // is exactly what the first build showed.
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.databaseEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            settings.setSupportZoom(true)
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            settings.javaScriptCanOpenWindowsAutomatically = true
+                            settings.setSupportMultipleWindows(false)
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            settings.cacheMode = WebSettings.LOAD_DEFAULT
+                            // A plain WebView user agent gets sniffed; present as Chrome mobile.
+                            settings.userAgentString = CHROME_MOBILE_USER_AGENT
                             webViewClient = WebViewClient()
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -114,6 +131,10 @@ actual fun GogLoginDialog(
  * The session cookie (gog-al) is set on the .gog.com domain, so reading it for either host returns
  * it. Both are merged and de-duplicated by name because the two hosts can disagree on order.
  */
+private const val CHROME_MOBILE_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/131.0.0.0 Mobile Safari/537.36"
+
 private fun collectGogCookies(): String {
     val manager = CookieManager.getInstance()
     val seen = LinkedHashMap<String, String>()
