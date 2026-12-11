@@ -74,6 +74,11 @@ fun GameDetailBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var activeTab by remember(game.id) { mutableStateOf(AchievementTab.ALL) }
 
+    // Steam can return the achievement list without saying which of them are unlocked.
+    // In that case the counters come from the trusted progress summary and the
+    // Unlocked/Locked tabs are disabled rather than showing every row as locked.
+    val perAchievementStateKnown = game.achievements.any { it.unlockedKnown }
+
     val filteredAchievements = remember(game.achievements, activeTab) {
         when (activeTab) {
             AchievementTab.ALL -> game.achievements
@@ -318,7 +323,7 @@ fun GameDetailBottomSheet(
                                 tabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                                 else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                             }
-                            val count = if (game.achievements.isNotEmpty()) {
+                            val count = if (game.achievements.isNotEmpty() && perAchievementStateKnown) {
                                 when (tab) {
                                     AchievementTab.ALL -> game.achievements.size
                                     AchievementTab.UNLOCKED -> game.achievements.count { it.unlocked }
@@ -343,6 +348,23 @@ fun GameDetailBottomSheet(
                                     maxLines = 1,
                                 )
                             }
+                        }
+                    }
+                }
+
+                if (!perAchievementStateKnown) {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Text(
+                                text = "Steam didn't return which of these achievements are unlocked for this game. The counts above come from your progress summary.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
                         }
                     }
                 }

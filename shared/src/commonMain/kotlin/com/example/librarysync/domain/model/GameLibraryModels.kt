@@ -53,6 +53,7 @@ data class Achievement(
     val title: String,
     val description: String,
     val unlocked: Boolean,
+    val unlockedKnown: Boolean = true,
     val unlockedAtLabel: String? = null,
     val rarityPercent: Float = 0f,
     val iconUrl: String? = null,
@@ -78,6 +79,7 @@ data class Game(
     val isAchievementsLoading: Boolean = false,
     val achievementsLoaded: Boolean = false,
     val coverUrl: String? = null,
+    val coverResolved: Boolean = false,
     val iconUrl: String? = null,
     val isFavorite: Boolean = false,
 ) {

@@ -83,6 +83,7 @@ fun LibraryScreen(
     onOpenSteamLogin: () -> Unit,
     onDismissError: () -> Unit,
     onOpenSettings: () -> Unit,
+    onCoverFailed: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val connectedCount = state.connections.count { it.isConnected }
@@ -343,11 +344,13 @@ fun LibraryScreen(
                                 ExpressiveGameCard(
                                     game = game,
                                     onClick = { onOpenGameDetail(game.id) },
+                                    onCoverError = { onCoverFailed(game.id) },
                                 )
                             } else {
                                 CompactGameRow(
                                     game = game,
                                     onClick = { onOpenGameDetail(game.id) },
+                                    onCoverError = { onCoverFailed(game.id) },
                                 )
                             }
                         }

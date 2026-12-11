@@ -93,6 +93,7 @@ fun App() {
                                 onOpenSteamLogin = viewModel::openSteamLogin,
                                 onDismissError = viewModel::dismissError,
                                 onOpenSettings = { viewModel.setDestination(AppDestination.SETTINGS) },
+                                onCoverFailed = viewModel::onCoverLoadFailed,
                             )
                         }
 

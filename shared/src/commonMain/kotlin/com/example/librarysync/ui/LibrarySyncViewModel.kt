@@ -571,6 +571,36 @@ class LibrarySyncViewModel(
         selectedGameIdFlow.value = null
     }
 
+    private val coverResolutionInFlight = mutableSetOf<Int>()
+
+    /**
+     * Called by the UI when a cover image fails to load. Newer Steam apps have no asset at
+     * the legacy CDN path at all, so the only way to get their art is to ask the store API
+     * for the current URL. Done once per app, and cached in the saved state afterwards.
+     */
+    fun onCoverLoadFailed(gameId: String) {
+        val game = gamesFlow.value.find { it.id == gameId } ?: return
+        val appId = game.steamAppId ?: return
+        if (game.coverResolved || !coverResolutionInFlight.add(appId)) return
+        viewModelScope.launch {
+            val resolved = steamRepository.resolveCoverUrl(appId)
+            coverResolutionInFlight.remove(appId)
+            gamesFlow.update { list ->
+                list.map { item ->
+                    if (item.id == gameId) {
+                        item.copy(
+                            coverUrl = resolved ?: item.coverUrl,
+                            coverResolved = true,
+                        )
+                    } else {
+                        item
+                    }
+                }
+            }
+            if (resolved != null) persistCurrentState()
+        }
+    }
+
     fun toggleFavorite(gameId: String) {
         gamesFlow.update { games ->
             games.map { game ->
