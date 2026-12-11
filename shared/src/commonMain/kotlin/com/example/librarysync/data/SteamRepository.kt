@@ -1045,14 +1045,14 @@ class SteamRepository(
                     normalizeAchievementKey(schema.internalName) in unlockedTitlesFromTop
                 val unlocked = when {
                     playerMatch != null -> playerMatch.achieved == 1
-                    communityMatch != null -> communityMatch
+                    // Both keyless sources list the achievements the user has, so a row that is
+                    // not in the list is locked. A wrong join shows up as a total that does not
+                    // match the progress summary, and reconcilePerAchievementState drops it.
+                    communityState != null -> communityMatch ?: false
                     else -> topMatch
                 }
-                // The top-achievements route lists only the unlocked names, so a name missing
-                // from a non-empty set really does mean locked. A name missing from the
-                // community payload means the page did not say.
                 val unlockedKnown = playerMatch != null ||
-                    communityMatch != null ||
+                    communityState != null ||
                     unlockedTitlesFromTop.isNotEmpty()
                 val unlockedLabel = playerMatch?.unlocktime
                     ?.takeIf { unlocked && it > 0L }
@@ -1097,6 +1097,12 @@ class SteamRepository(
             emptyList()
         }
 
+        debug += "join: state " + (communityState?.size ?: 0) + " entries, rows " +
+            mergedAchievements.size + ", matched " +
+            mergedAchievements.count { it.unlockedKnown } + ", unlocked " +
+            mergedAchievements.count { it.unlocked } + ", expected " + (expectedUnlockedCount ?: -1) +
+            ", keys " + (schemaAchievements.take(3).joinToString(",") { it.internalKey.toString() })
+
         val storeMeta = fetchStoreMetadata(appId)
 
         SteamGameDetailEnrichment(
@@ -1135,24 +1141,22 @@ class SteamRepository(
         debug: MutableList<String>,
     ): Map<String, PlayerAchievementDto>? {
         val apiKey = session.apiKey?.takeIf { it.isNotBlank() }
-        val token = session.accessToken?.takeIf { it.isNotBlank() }
-            ?: extractAccessTokenFromCookies(session.communityCookies)
-        if (apiKey == null && token == null) {
-            debug += "GetPlayerAchievements: skipped, no key and no token"
+        if (apiKey == null) {
+            debug += "GetPlayerAchievements: skipped, Steam rejects access_token here (key required)"
             return null
         }
         return runCatching {
             val response = client.get("https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/") {
                 // The Web API key is optional: the OpenID login already gives us an access
                 // token, and this endpoint accepts it for the signed-in user.
-                if (apiKey != null) parameter("key", apiKey) else parameter("access_token", token)
+                parameter("key", apiKey)
                 parameter("steamid", session.steamId64)
                 parameter("appid", appId)
                 parameter("l", "english")
             }
             val body = response.bodyAsText()
-            debug += "GetPlayerAchievements (" + (if (apiKey != null) "key" else "access_token") +
-                "): HTTP " + response.status.value + ", body " + body.take(200)
+            debug += "GetPlayerAchievements (key): HTTP " + response.status.value +
+                ", body " + body.take(200)
             if (!response.status.isSuccess()) return null
             val envelope = steamJson.decodeFromString<GetPlayerAchievementsEnvelope>(body)
             if (!envelope.playerstats.success) return null
