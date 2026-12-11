@@ -1,0 +1,205 @@
+package com.example.librarysync.domain.model
+
+import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
+
+@Serializable
+enum class GamePlatform(
+    val id: String,
+    val displayName: String,
+    val shortName: String,
+    val isSupported: Boolean,
+) {
+    STEAM(
+        id = "steam",
+        displayName = "Steam",
+        shortName = "Steam",
+        isSupported = true,
+    ),
+    GOG(
+        id = "gog",
+        displayName = "GOG Galaxy",
+        shortName = "GOG",
+        isSupported = true,
+    ),
+    EPIC(
+        id = "epic",
+        displayName = "Epic Games",
+        shortName = "Epic",
+        isSupported = false,
+    ),
+    EA(
+        id = "ea",
+        displayName = "EA App",
+        shortName = "EA",
+        isSupported = false,
+    ),
+    UBISOFT(
+        id = "ubisoft",
+        displayName = "Ubisoft Connect",
+        shortName = "Ubisoft",
+        isSupported = false,
+    );
+
+    companion object {
+        val supported: List<GamePlatform>
+            get() = entries.filter { it.isSupported }
+    }
+}
+
+@Serializable
+data class Achievement(
+    val id: String,
+    val title: String,
+    val description: String,
+    val unlocked: Boolean,
+    val unlockedAtLabel: String? = null,
+    val rarityPercent: Float = 0f,
+    val iconUrl: String? = null,
+) {
+    val isRare: Boolean get() = rarityPercent in 0.01f..15f
+}
+
+@Serializable
+data class Game(
+    val id: String,
+    val title: String,
+    val platforms: List<GamePlatform>,
+    val playtimeMinutes: Int,
+    val recentPlaytimeMinutes: Int = 0,
+    val lastPlayedLabel: String,
+    val lastPlayedEpochOrder: Long,
+    val steamAppId: Int? = null,
+    val genres: List<String> = emptyList(),
+    val releaseYear: Int? = null,
+    val achievements: List<Achievement> = emptyList(),
+    val unlockedAchievementsOverride: Int? = null,
+    val totalAchievementsOverride: Int? = null,
+    val isAchievementsLoading: Boolean = false,
+    val achievementsLoaded: Boolean = false,
+    val coverUrl: String? = null,
+    val iconUrl: String? = null,
+    val isFavorite: Boolean = false,
+) {
+    val unlockedAchievementsCount: Int
+        get() = if (achievements.isNotEmpty()) {
+            maxOf(achievements.count { it.unlocked }, unlockedAchievementsOverride ?: 0)
+        } else {
+            unlockedAchievementsOverride ?: 0
+        }
+
+    val totalAchievementsCount: Int
+        get() = if (achievements.isNotEmpty()) {
+            maxOf(achievements.size, totalAchievementsOverride ?: 0)
+        } else {
+            totalAchievementsOverride ?: 0
+        }
+
+    val achievementProgress: Float
+        get() = if (totalAchievementsCount == 0) 0f
+        else (unlockedAchievementsCount.toFloat() / totalAchievementsCount.toFloat()).coerceIn(0f, 1f)
+
+    val achievementPercentInt: Int
+        get() = (achievementProgress * 100f).roundToInt()
+
+    val isPerfected: Boolean
+        get() = totalAchievementsCount > 0 && unlockedAchievementsCount == totalAchievementsCount
+
+    val formattedPlaytime: String
+        get() = formatMinutes(playtimeMinutes)
+
+    val formattedRecentPlaytime: String
+        get() = if (recentPlaytimeMinutes <= 0) "0m" else formatMinutes(recentPlaytimeMinutes)
+}
+
+@Serializable
+data class SteamSession(
+    val steamId64: String,
+    val personaName: String,
+    val avatarUrl: String? = null,
+    val accessToken: String? = null,
+    val apiKey: String? = null,
+    val communityCookies: String? = null,
+    val lastSyncedLabel: String? = null,
+)
+
+@Serializable
+data class GogSession(
+    val accountId: String,
+    val username: String,
+    val avatarUrl: String? = null,
+    val accessToken: String? = null,
+    val refreshToken: String? = null,
+    val lastSyncedLabel: String? = null,
+)
+
+data class SteamLoginResult(
+    val steamId64: String,
+    val accountName: String? = null,
+    val openIdParams: Map<String, String> = emptyMap(),
+    val accessToken: String? = null,
+    val communityCookies: String? = null,
+    val apiKey: String? = null,
+)
+
+fun formatMinutes(totalMinutes: Int): String {
+    if (totalMinutes <= 0) return "0m"
+    val hours = totalMinutes / 60
+    val mins = totalMinutes % 60
+    return when {
+        hours >= 100 -> "${hours}h"
+        hours > 0 && mins >= 6 -> {
+            val tenths = ((totalMinutes % 60) * 10) / 60
+            if (tenths == 0) "${hours}h" else "${hours}.${tenths}h"
+        }
+        hours > 0 -> "${hours}h"
+        else -> "${mins}m"
+    }
+}
+
+fun formatRelativeEpochSeconds(epochSeconds: Long, nowEpochSeconds: Long): String {
+    if (epochSeconds <= 0L) return "Never played"
+    val diffSeconds = (nowEpochSeconds - epochSeconds).coerceAtLeast(0L)
+    val days = diffSeconds / 86_400L
+    return when {
+        days == 0L -> "Today"
+        days == 1L -> "Yesterday"
+        days < 7L -> "$days days ago"
+        days < 14L -> "1 week ago"
+        days < 30L -> "${days / 7L} weeks ago"
+        days < 60L -> "Last month"
+        days < 365L -> "${days / 30L} months ago"
+        else -> {
+            val years = days / 365L
+            if (years == 1L) "1 year ago" else "$years years ago"
+        }
+    }
+}
+
+enum class GameSortOption(val label: String) {
+    RECENTLY_PLAYED("Recently Played"),
+    MOST_PLAYED("Most Playtime"),
+    ACHIEVEMENT_PROGRESS("Achievements %"),
+    TITLE_AZ("Title (A-Z)"),
+}
+
+@Serializable
+enum class LibraryViewMode {
+    CARDS,
+    COMPACT,
+}
+
+enum class AppDestination {
+    LIBRARY,
+    SETTINGS,
+}
+
+data class PlatformConnection(
+    val platform: GamePlatform,
+    val isConnected: Boolean,
+    val accountHandle: String? = null,
+    val accountId: String? = null,
+    val avatarUrl: String? = null,
+    val lastSyncedLabel: String? = null,
+    val isSyncing: Boolean = false,
+)
