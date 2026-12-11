@@ -11,6 +11,8 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
 /** The GOG session we keep is the web session itself: cookies from the in-app sign-in. */
 class GogSessionExpiredException : Exception(
@@ -30,7 +32,10 @@ data class GogFilteredProductsDto(
     @SerialName("totalPages") val totalPages: Int = 1,
     @SerialName("totalProducts") val totalProducts: Int = 0,
     val products: List<GogProductDto> = emptyList(),
-)
+) {
+    // Not part of GOG's payload: filled in by the repository for the diagnostics line.
+    var diagnostics: String = ""
+}
 
 @Serializable
 data class GogProductDto(
@@ -41,6 +46,28 @@ data class GogProductDto(
     val category: String? = null,
     @SerialName("isMovie") val isMovie: Boolean = false,
     val worksOn: GogWorksOnDto = GogWorksOnDto(),
+    // GOG has shipped the cover under a few names; take whichever one arrives.
+    @SerialName("coverHorizontal") val coverHorizontal: String = "",
+    @SerialName("coverVertical") val coverVertical: String = "",
+    @SerialName("boxart") val boxart: String = "",
+    val images: GogImagesDto? = null,
+) {
+    /** The best cover string this product carries, whichever field it came in. */
+    val coverSource: String
+        get() = listOf(
+            image,
+            coverHorizontal,
+            coverVertical,
+            boxart,
+            images?.background.orEmpty(),
+            images?.logo.orEmpty(),
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
+}
+
+@Serializable
+data class GogImagesDto(
+    val background: String = "",
+    val logo: String = "",
 )
 
 @Serializable
@@ -68,6 +95,10 @@ data class GogAccount(
 class GogRepository(
     private val client: HttpClient = createPlatformHttpClient(),
 ) {
+    /** What the last library fetch actually saw, for the settings card to show. */
+    var lastSyncDiagnostics: String? = null
+        private set
+
     private val gogJson = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -97,6 +128,7 @@ class GogRepository(
                 addAll(fetchProductPage(cookies, page).products)
             }
         }
+        lastSyncDiagnostics = first.diagnostics + ", items " + products.size
 
         products
             .filterNot { it.isMovie || it.id <= 0L }
@@ -110,8 +142,24 @@ class GogRepository(
             cookies,
         )
         val body = requireJson(response)
-        return runCatching { gogJson.decodeFromString<GogFilteredProductsDto>(body) }.getOrNull()
+        val parsed = runCatching { gogJson.decodeFromString<GogFilteredProductsDto>(body) }.getOrNull()
             ?: throw GogSessionExpiredException()
+        if (page == 1) parsed.diagnostics = describeFirstProduct(response.status.value, body)
+        return parsed
+    }
+
+    /**
+     * Names the fields of the first product, so a screenshot can say why a cover or a title did
+     * not arrive instead of us guessing at GOG's payload again.
+     */
+    private fun describeFirstProduct(status: Int, body: String): String {
+        val keys = runCatching {
+            val root = gogJson.parseToJsonElement(body).jsonObject
+            val products = root["products"]?.jsonArray
+            val first = products?.firstOrNull()?.jsonObject
+            first?.keys?.joinToString(",") ?: "no products"
+        }.getOrDefault("unparsable")
+        return "HTTP $status, first item fields: $keys"
     }
 
     private suspend fun get(url: String, cookies: String): HttpResponse =
@@ -155,14 +203,24 @@ class GogRepository(
                 lastPlayedLabel = "Not tracked by GOG",
                 lastPlayedEpochOrder = 0L,
                 genres = listOfNotNull(category?.takeIf { it.isNotBlank() }),
-                coverUrl = coverUrlFor(image),
+                coverUrl = coverUrlFor(coverSource),
                 isFavorite = gameId in existingFavorites,
             )
         }
 
+        /**
+         * GOG hands back a bare image hash ("//images-2.gog.com/<hash>"), and that host does not
+         * serve the hash on its own. The working shape, the one GOG's own store pages use, is
+         * https://images.gog-statics.com/<hash>_product_card_v2_mobile_slider_639.jpg
+         * (verified: HTTP 200, image/jpeg). So pull the hash out and rebuild it.
+         */
         fun coverUrlFor(image: String): String? {
             val trimmed = image.trim()
             if (trimmed.isEmpty()) return null
+            val hash = Regex("[0-9a-fA-F]{16,}").find(trimmed)?.value
+            if (hash != null) {
+                return "https://images.gog-statics.com/${hash}_product_card_v2_mobile_slider_639.jpg"
+            }
             return when {
                 trimmed.startsWith("//") -> "https:$trimmed"
                 trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed

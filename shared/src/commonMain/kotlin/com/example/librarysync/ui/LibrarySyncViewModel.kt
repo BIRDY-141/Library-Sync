@@ -80,6 +80,7 @@ class LibrarySyncViewModel(
     private val isSyncingGogFlow = MutableStateFlow(false)
     private val showSteamLoginDialogFlow = MutableStateFlow(false)
     private val showGogLoginDialogFlow = MutableStateFlow(false)
+    private val gogDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val errorMessageFlow = MutableStateFlow<String?>(null)
     private val themeModeFlow = MutableStateFlow(initialPersisted.themeMode)
     private val dynamicColorFlow = MutableStateFlow(initialPersisted.dynamicColor)
@@ -118,6 +119,7 @@ class LibrarySyncViewModel(
         showSteamLoginDialogFlow,
         errorMessageFlow,
         showGogLoginDialogFlow,
+        gogDiagnosticsFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val games = values[0] as List<Game>
@@ -131,6 +133,7 @@ class LibrarySyncViewModel(
         val showSteamLogin = values[8] as Boolean
         val errorMessage = values[9] as String?
         val showGogLogin = values[10] as Boolean
+        val gogDiagnostics = values[11] as String?
 
         buildUiState(
             games = games,
@@ -143,6 +146,7 @@ class LibrarySyncViewModel(
             isSyncingGog = isSyncingGog,
             showSteamLogin = showSteamLogin,
             showGogLogin = showGogLogin,
+            gogDiagnostics = gogDiagnostics,
             errorMessage = errorMessage,
         )
     }.stateIn(
@@ -191,6 +195,7 @@ class LibrarySyncViewModel(
         isSyncingGog: Boolean,
         showSteamLogin: Boolean,
         showGogLogin: Boolean = false,
+        gogDiagnostics: String? = null,
         errorMessage: String?,
     ): LibraryUiState {
         val connections = GamePlatform.supported.map { platform ->
@@ -206,6 +211,7 @@ class LibrarySyncViewModel(
                 )
                 GamePlatform.GOG -> PlatformConnection(
                     platform = platform,
+                    diagnostics = gogDiagnostics,
                     isConnected = gogSession != null,
                     accountHandle = gogSession?.username,
                     accountId = gogSession?.accountId,
@@ -356,6 +362,7 @@ class LibrarySyncViewModel(
                     otherGames + gogGames
                 }
                 gogSessionFlow.value = session.copy(lastSyncedLabel = "Just now")
+                gogDiagnosticsFlow.value = gogRepository.lastSyncDiagnostics
                 persistCurrentState()
             },
             onFailure = { error ->
@@ -365,6 +372,7 @@ class LibrarySyncViewModel(
                     gogSessionFlow.value = null
                     persistCurrentState()
                 }
+                gogDiagnosticsFlow.value = gogRepository.lastSyncDiagnostics
                 errorMessageFlow.value = "Failed to sync GOG: ${error.message}"
             }
         )
