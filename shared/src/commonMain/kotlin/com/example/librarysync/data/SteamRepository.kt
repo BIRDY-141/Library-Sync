@@ -367,6 +367,8 @@ data class SteamGameDetailEnrichment(
     val achievements: List<Achievement>,
     val genres: List<String>,
     val releaseYear: Int?,
+    // What each achievement route answered, for the sheet to show while the state is unknown.
+    val achievementStateDebug: String? = null,
 )
 
 class SteamRepository(
@@ -785,7 +787,7 @@ class SteamRepository(
                     async {
                         schemaSemaphore.withPermit {
                             if (dto.playtimeForever > 0) {
-                                val playerStats = fetchPlayerAchievements(session, dto.appid)
+                                val playerStats = fetchPlayerAchievements(session, dto.appid, mutableListOf())
                                 if (!playerStats.isNullOrEmpty()) {
                                     val unlockedCount = playerStats.values.count { it.achieved == 1 }
                                     val totalCount = playerStats.size
@@ -1008,13 +1010,14 @@ class SteamRepository(
         expectedUnlockedCount: Int? = null,
     ): Result<SteamGameDetailEnrichment> = runCatching {
         val schemaAchievements = fetchGameAchievementSchema(appId)
+        val debug = mutableListOf<String>()
 
-        val playerAchievementsByApiName = fetchPlayerAchievements(session, appId)
+        val playerAchievementsByApiName = fetchPlayerAchievements(session, appId, debug)
         // Keyless routes, in order: the Web API call the community page itself makes (it needs
         // the session token from sign-in, not an API key), then the page's own embedded state.
         val communityState = if (playerAchievementsByApiName == null) {
-            fetchAchievementStateFromUserAchievements(session, appId)
-                ?: fetchAchievementStateFromCommunityPage(session, appId)
+            fetchAchievementStateFromUserAchievements(session, appId, debug)
+                ?: fetchAchievementStateFromCommunityPage(session, appId, debug)
         } else {
             null
         }
@@ -1056,7 +1059,9 @@ class SteamRepository(
                     ?.let { formatRelativeEpochSeconds(it, nowEpochSeconds) }
 
                 val rarity = schema.playerPercentUnlocked.toFloatOrNull() ?: 0f
-                val iconFile = if (unlocked) schema.icon else schema.iconGray.ifBlank { schema.icon }
+                // Never fall back to the achieved artwork: on a row whose state we do not
+                // know, a coloured icon reads as unlocked. No grey icon means no icon.
+                val iconFile = if (unlocked) schema.icon else schema.iconGray
                 val iconUrl = iconFile.takeIf { it.isNotBlank() }?.let {
                     "https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/$appId/$it"
                 }
@@ -1104,6 +1109,9 @@ class SteamRepository(
             },
             genres = storeMeta.first,
             releaseYear = storeMeta.second,
+            achievementStateDebug = debug.takeIf { it.isNotEmpty() }
+                ?.joinToString("\n")
+                ?.take(600),
         )
     }
 
@@ -1124,11 +1132,15 @@ class SteamRepository(
     private suspend fun fetchPlayerAchievements(
         session: SteamSession,
         appId: Int,
+        debug: MutableList<String>,
     ): Map<String, PlayerAchievementDto>? {
         val apiKey = session.apiKey?.takeIf { it.isNotBlank() }
         val token = session.accessToken?.takeIf { it.isNotBlank() }
             ?: extractAccessTokenFromCookies(session.communityCookies)
-        if (apiKey == null && token == null) return null
+        if (apiKey == null && token == null) {
+            debug += "GetPlayerAchievements: skipped, no key and no token"
+            return null
+        }
         return runCatching {
             val response = client.get("https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/") {
                 // The Web API key is optional: the OpenID login already gives us an access
@@ -1138,8 +1150,11 @@ class SteamRepository(
                 parameter("appid", appId)
                 parameter("l", "english")
             }
+            val body = response.bodyAsText()
+            debug += "GetPlayerAchievements (" + (if (apiKey != null) "key" else "access_token") +
+                "): HTTP " + response.status.value + ", body " + body.take(200)
             if (!response.status.isSuccess()) return null
-            val envelope = steamJson.decodeFromString<GetPlayerAchievementsEnvelope>(response.bodyAsText())
+            val envelope = steamJson.decodeFromString<GetPlayerAchievementsEnvelope>(body)
             if (!envelope.playerstats.success) return null
             // An empty list is Steam answering with nothing, not with "nothing unlocked".
             envelope.playerstats.achievements.associateBy { it.apiname }.takeIf { it.isNotEmpty() }
@@ -1156,24 +1171,44 @@ class SteamRepository(
     private suspend fun fetchAchievementStateFromUserAchievements(
         session: SteamSession,
         appId: Int,
+        debug: MutableList<String>,
     ): Map<String, Boolean>? {
-        val token = session.accessToken?.takeIf { it.isNotBlank() }
-            ?: extractAccessTokenFromCookies(session.communityCookies)
-            ?: return null
-        return runCatching {
-            val response = client.get("https://api.steampowered.com/IPlayerService/GetUserAchievements/v1/") {
-                parameter("access_token", token)
-                parameter("steamid", session.steamId64)
-                parameter("appid", appId)
+        val cookieToken = extractAccessTokenFromCookies(session.communityCookies)
+        val token = session.accessToken?.takeIf { it.isNotBlank() } ?: cookieToken
+        debug += "token: " + when {
+            token == null -> "none (cookies " + (session.communityCookies?.length ?: 0) + " chars)"
+            token === cookieToken -> "from steamLoginSecure cookie, " + token.length + " chars"
+            else -> "from sign-in result, " + token.length + " chars"
+        }
+        if (token == null) return null
+
+        val inputJson = "{\"appid\":$appId,\"steamid\":\"${session.steamId64}\"}"
+        val url = "https://api.steampowered.com/IPlayerService/GetUserAchievements/v1/"
+
+        suspend fun attempt(viaHeader: Boolean): Map<String, Boolean>? = runCatching {
+            val response = client.get(url) {
+                if (viaHeader) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                } else {
+                    parameter("access_token", token)
+                }
+                parameter("input_json", inputJson)
                 parameter("format", "json")
             }
+            val body = response.bodyAsText()
+            val label = if (viaHeader) "GetUserAchievements (Authorization header)" else "GetUserAchievements"
+            debug += label + ": HTTP " + response.status.value + ", body " + body.take(200)
             if (!response.status.isSuccess()) return null
-            val envelope = steamJson.decodeFromString<GetUserAchievementsEnvelope>(response.bodyAsText())
+            val envelope = runCatching {
+                steamJson.decodeFromString<GetUserAchievementsEnvelope>(body)
+            }.getOrNull() ?: return null
             envelope.response.achievements
                 .filter { it.internalKey > 0 }
                 .associate { it.internalKey.toString() to it.unlocked }
                 .takeIf { it.isNotEmpty() }
         }.getOrNull()
+
+        return attempt(viaHeader = false) ?: attempt(viaHeader = true)
     }
 
     /**
@@ -1189,16 +1224,28 @@ class SteamRepository(
     private suspend fun fetchAchievementStateFromCommunityPage(
         session: SteamSession,
         appId: Int,
+        debug: MutableList<String>,
     ): Map<String, Boolean>? {
-        val cookies = session.communityCookies?.takeIf { it.isNotBlank() } ?: return null
+        val cookies = session.communityCookies?.takeIf { it.isNotBlank() }
+        if (cookies == null) {
+            debug += "community page: no cookies stored"
+            return null
+        }
         return runCatching {
             val response = client.get("https://steamcommunity.com/profiles/${session.steamId64}/achievements/$appId") {
                 header("Cookie", cookies)
                 header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/125.0 Mobile Safari/537.36")
                 header("Accept-Language", "en-US,en;q=0.9")
             }
-            if (!response.status.isSuccess()) return null
-            parseCommunityUserAchievements(response.bodyAsText(), appId)
+            if (!response.status.isSuccess()) {
+                debug += "community page: HTTP " + response.status.value
+                return null
+            }
+            val html = response.bodyAsText()
+            val parsed = parseCommunityUserAchievements(html, appId)
+            debug += "community page: HTTP " + response.status.value + ", " + html.length +
+                " chars, entries " + (parsed?.size ?: 0)
+            parsed
         }.getOrNull()
     }
 
