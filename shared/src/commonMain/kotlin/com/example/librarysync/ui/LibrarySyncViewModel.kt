@@ -276,6 +276,7 @@ class LibrarySyncViewModel(
         sessionStorage.save(
             PersistedAppState(
                 steamSession = steamSessionFlow.value,
+                gogSession = gogSessionFlow.value,
                 games = gamesFlow.value,
                 themeMode = themeModeFlow.value,
                 dynamicColor = dynamicColorFlow.value,
@@ -424,15 +425,12 @@ class LibrarySyncViewModel(
             viewModelScope.launch {
                 isSyncingGogFlow.value = true
                 errorMessageFlow.value = null
-                val actualSession = session ?: GogSession(
-                    accountId = "mock-gog",
-                    username = "GOG User",
-                    lastSyncedLabel = "Never"
-                )
                 if (session == null) {
-                    gogSessionFlow.value = actualSession
+                    isSyncingGogFlow.value = false
+                    errorMessageFlow.value = "GOG is not connected yet."
+                    return@launch
                 }
-                performGogSync(actualSession)
+                performGogSync(session)
             }
         }
     }
@@ -474,7 +472,11 @@ class LibrarySyncViewModel(
                         game
                     }
                 }
-                gamesFlow.value = mergedGames
+                // Replace only this platform's games. Assigning the whole list here used to
+                // drop every other platform's games on each Steam sync.
+                gamesFlow.update { current ->
+                    current.filterNot { GamePlatform.STEAM in it.platforms } + mergedGames
+                }
                 steamSessionFlow.value = session.copy(lastSyncedLabel = "Just now")
                 persistCurrentState()
             },
@@ -488,7 +490,7 @@ class LibrarySyncViewModel(
     fun disconnectPlatform(platform: GamePlatform) {
         if (platform != GamePlatform.STEAM) return
         steamSessionFlow.value = null
-        gamesFlow.value = emptyList()
+        gamesFlow.update { current -> current.filterNot { GamePlatform.STEAM in it.platforms } }
         selectedGameIdFlow.value = null
         selectedPlatformsFlow.update { it - GamePlatform.STEAM }
         errorMessageFlow.value = null
@@ -551,7 +553,10 @@ class LibrarySyncViewModel(
                     gamesFlow.update { list ->
                         list.map { item ->
                             if (item.id == gameId) {
-                                item.copy(isAchievementsLoading = false, achievementsLoaded = true)
+                                // Keep achievementsLoaded false so opening the sheet again retries.
+                                // It used to be set true on failure, which cached an empty
+                                // achievement list for the rest of the session.
+                                item.copy(isAchievementsLoading = false, achievementsLoaded = false)
                             } else {
                                 item
                             }
