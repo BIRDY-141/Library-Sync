@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.delay
 
 /**
  * GOG sign-in: the user signs in on gog.com inside a real browser view, and we keep the session
@@ -54,25 +53,12 @@ actual fun GogLoginDialog(
     onError: (String) -> Unit,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
-    var finished by remember { mutableStateOf(false) }
     val logLines = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
 
     fun log(line: String) {
         if (logLines.size > 60) logLines.removeAt(0)
         logLines.add(line)
-    }
-
-    // Finishing should not need a tap: the moment the session cookie lands, the sign-in is done.
-    LaunchedEffect(Unit) {
-        while (!finished) {
-            delay(700)
-            val cookies = collectGogCookies()
-            if (cookies.contains("gog-al=") || cookies.contains("gog_us=")) {
-                finished = true
-                onGogSignedIn(cookies)
-            }
-        }
     }
 
     LaunchedEffect(logLines.size) {
@@ -100,14 +86,13 @@ actual fun GogLoginDialog(
                         modifier = Modifier.padding(8.dp).weight(1f),
                     )
                     TextButton(onClick = onDismiss) { Text("Cancel") }
-                    // Fallback only: the dialog closes itself as soon as the session appears.
+                    // Sign in on the page, then tap Done: that is the completion path.
                     TextButton(
                         onClick = {
                             val cookies = collectGogCookies()
                             if (cookies.isBlank()) {
                                 onError("No GOG session found yet. Finish signing in, then tap Done.")
                             } else {
-                                finished = true
                                 onGogSignedIn(cookies)
                             }
                         },
@@ -181,9 +166,10 @@ actual fun GogLoginDialog(
                                 }
                             }
 
-                            log("opening login.gog.com")
-                            // Straight to GOG's own sign-in page, not the storefront.
-                            loadUrl("https://login.gog.com/login")
+                            log("opening gog.com")
+                            // The storefront, as in the first build: its sign-in worked in the
+                            // view, while login.gog.com renders blank here.
+                            loadUrl("https://www.gog.com/")
                             webView = this
                         }
                     },
