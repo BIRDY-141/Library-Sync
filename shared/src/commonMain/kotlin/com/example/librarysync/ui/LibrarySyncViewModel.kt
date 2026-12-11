@@ -545,6 +545,7 @@ class LibrarySyncViewModel(
                                     releaseYear = enrichment.releaseYear ?: item.releaseYear,
                                     isAchievementsLoading = false,
                                     achievementsLoaded = true,
+                                    achievementStateDebug = enrichment.achievementStateDebug,
                                 )
                             } else {
                                 item
