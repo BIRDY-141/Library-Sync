@@ -1,6 +1,11 @@
 package com.example.librarysync.ui.components
 
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -9,7 +14,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -17,10 +26,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -31,6 +42,10 @@ import kotlinx.coroutines.delay
  * GOG sign-in: the user signs in on gog.com inside a real browser view, and we keep the session
  * cookies it leaves behind. GOG offers no OAuth client for third-party apps, so this is the only
  * route that needs nothing from GOG and no borrowed client credentials.
+ *
+ * The page has been rendering badly in the view, so the dialog also carries a small on-screen log
+ * of load errors, HTTP errors and console messages. A screenshot of it says what the view is
+ * failing on instead of leaving us to guess.
  */
 @Composable
 actual fun GogLoginDialog(
@@ -40,6 +55,13 @@ actual fun GogLoginDialog(
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var finished by remember { mutableStateOf(false) }
+    val logLines = remember { mutableStateListOf<String>() }
+    val listState = rememberLazyListState()
+
+    fun log(line: String) {
+        if (logLines.size > 60) logLines.removeAt(0)
+        logLines.add(line)
+    }
 
     // Finishing should not need a tap: the moment the session cookie lands, the sign-in is done.
     LaunchedEffect(Unit) {
@@ -51,6 +73,10 @@ actual fun GogLoginDialog(
                 onGogSignedIn(cookies)
             }
         }
+    }
+
+    LaunchedEffect(logLines.size) {
+        if (logLines.isNotEmpty()) listState.animateScrollToItem(logLines.size - 1)
     }
 
     Dialog(
@@ -96,8 +122,7 @@ actual fun GogLoginDialog(
                         WebView(context).apply {
                             // GOG's login page is a normal web app that expects a real browser
                             // viewport. Without the wide-viewport pair it lays out at its own
-                            // width and renders as one giant input and one giant button, which
-                            // is exactly what the first build showed.
+                            // width and renders as one giant input and one giant button.
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.databaseEnabled = true
@@ -110,11 +135,53 @@ actual fun GogLoginDialog(
                             settings.setSupportMultipleWindows(false)
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                             settings.cacheMode = WebSettings.LOAD_DEFAULT
-                            // A plain WebView user agent gets sniffed; present as Chrome mobile.
                             settings.userAgentString = CHROME_MOBILE_USER_AGENT
-                            webViewClient = WebViewClient()
+
+                            // Third-party cookies first: the sign-in widget runs on its own host.
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView, url: String?) {
+                                    log("loaded " + shorten(url))
+                                    super.onPageFinished(view, url)
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                    error: WebResourceError,
+                                ) {
+                                    log(
+                                        "ERR " + error.errorCode + " " + shorten(request.url?.toString()) +
+                                            " " + error.description,
+                                    )
+                                    super.onReceivedError(view, request, error)
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                    errorResponse: WebResourceResponse,
+                                ) {
+                                    log(
+                                        "HTTP " + errorResponse.statusCode + " " +
+                                            shorten(request.url?.toString()),
+                                    )
+                                    super.onReceivedHttpError(view, request, errorResponse)
+                                }
+                            }
+
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                                    log(
+                                        "JS " + shorten(message.message()) + " @" + message.lineNumber(),
+                                    )
+                                    return true
+                                }
+                            }
+
+                            log("opening login.gog.com")
                             // Straight to GOG's own sign-in page, not the storefront.
                             loadUrl("https://login.gog.com/login")
                             webView = this
@@ -122,19 +189,48 @@ actual fun GogLoginDialog(
                     },
                     onRelease = { it.destroy() },
                 )
+
+                if (logLines.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 150.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.padding(8.dp),
+                        ) {
+                            items(logLines) { line ->
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+private const val CHROME_MOBILE_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/131.0.0.0 Mobile Safari/537.36"
+
+private fun shorten(value: String?): String {
+    if (value == null) return "-"
+    val trimmed = value.substringAfter("://", value)
+    return if (trimmed.length <= 70) trimmed else trimmed.take(70) + "..."
 }
 
 /**
  * The session cookie (gog-al) is set on the .gog.com domain, so reading it for either host returns
  * it. Both are merged and de-duplicated by name because the two hosts can disagree on order.
  */
-private const val CHROME_MOBILE_USER_AGENT =
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
-        "Chrome/131.0.0.0 Mobile Safari/537.36"
-
 private fun collectGogCookies(): String {
     val manager = CookieManager.getInstance()
     val seen = LinkedHashMap<String, String>()
