@@ -425,6 +425,8 @@ private fun PlatformConnectionCard(
                                 "${connection.accountHandle} • $gameCount games"
                             } else if (platform == GamePlatform.STEAM) {
                                 "Sign in via Steam OpenID 2.0"
+                            } else if (platform == GamePlatform.GOG) {
+                                "Sign in with your GOG account"
                             } else {
                                 "Not connected yet"
                             },
@@ -481,17 +483,19 @@ private fun PlatformConnectionCard(
                         Text("Sync")
                     }
 
-                    OutlinedButton(
-                        onClick = onConfigureApiKey,
-                        enabled = !connection.isSyncing,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Key,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (hasApiKey) "API Key ✓" else "API Key")
+                    if (platform == GamePlatform.STEAM) {
+                        OutlinedButton(
+                            onClick = onConfigureApiKey,
+                            enabled = !connection.isSyncing,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Key,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (hasApiKey) "API Key ✓" else "API Key")
+                        }
                     }
 
                     OutlinedButton(
@@ -510,12 +514,14 @@ private fun PlatformConnectionCard(
                         Text("Unlink")
                     }
                 } else {
-                    // Only Steam has a sign-in flow. The other platforms are listed so the
-                    // library is honest about what it supports, not to fake a connection.
+                    // Steam and GOG both have a sign-in flow. The remaining platforms are
+                    // listed so the library is honest about what it supports, not to fake a
+                    // connection.
+                    val canSignIn = platform == GamePlatform.STEAM || platform == GamePlatform.GOG
                     Button(
                         onClick = onConnect,
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = platform == GamePlatform.STEAM,
+                        enabled = canSignIn,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AddLink,
@@ -523,7 +529,13 @@ private fun PlatformConnectionCard(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(if (platform == GamePlatform.STEAM) "Sign in with Steam" else "Coming soon")
+                        Text(
+                            when (platform) {
+                                GamePlatform.STEAM -> "Sign in with Steam"
+                                GamePlatform.GOG -> "Sign in with GOG"
+                                else -> "Coming soon"
+                            },
+                        )
                     }
                 }
             }
