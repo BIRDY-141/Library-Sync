@@ -81,6 +81,7 @@ fun SettingsScreen(
     onSetDynamicColor: (Boolean) -> Unit,
     onSetCompactMode: (Boolean) -> Unit,
     onOpenSteamLogin: () -> Unit,
+    onOpenGogLogin: () -> Unit,
     onUpdateSteamApiKey: (String) -> Unit,
     onSyncPlatform: (GamePlatform) -> Unit,
     onSyncAll: () -> Unit,
@@ -211,7 +212,9 @@ fun SettingsScreen(
                     gameCount = count,
                     hasApiKey = !state.steamSession?.apiKey.isNullOrBlank(),
                     onSync = { onSyncPlatform(connection.platform) },
-                    onConnect = onOpenSteamLogin,
+                    onConnect = {
+                        if (connection.platform == GamePlatform.GOG) onOpenGogLogin() else onOpenSteamLogin()
+                    },
                     onConfigureApiKey = { showApiKeyDialog = true },
                     onDisconnect = { onDisconnectPlatform(connection.platform) },
                 )

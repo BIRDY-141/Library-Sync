@@ -1,0 +1,112 @@
+package com.example.librarysync.ui.components
+
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+/**
+ * GOG sign-in: the user signs in on gog.com inside a real browser view, and we keep the session
+ * cookies it leaves behind. GOG offers no OAuth client for third-party apps, so this is the only
+ * route that needs nothing from GOG and no borrowed client credentials.
+ */
+@Composable
+actual fun GogLoginDialog(
+    onDismiss: () -> Unit,
+    onGogSignedIn: (cookies: String) -> Unit,
+    onError: (String) -> Unit,
+) {
+    var webView by remember { mutableStateOf<WebView?>(null) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Sign in to GOG",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(8.dp).weight(1f),
+                    )
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    TextButton(
+                        onClick = {
+                            val cookies = collectGogCookies()
+                            if (cookies.isBlank()) {
+                                onError("No GOG session found yet. Finish signing in, then tap Done.")
+                            } else {
+                                onGogSignedIn(cookies)
+                            }
+                        },
+                    ) {
+                        Text("Done")
+                    }
+                }
+
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    factory = { context ->
+                        WebView(context).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            webViewClient = WebViewClient()
+                            CookieManager.getInstance().setAcceptCookie(true)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            loadUrl("https://www.gog.com/")
+                            webView = this
+                        }
+                    },
+                    onRelease = { it.destroy() },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The session cookie (gog-al) is set on the .gog.com domain, so reading it for either host returns
+ * it. Both are merged and de-duplicated by name because the two hosts can disagree on order.
+ */
+private fun collectGogCookies(): String {
+    val manager = CookieManager.getInstance()
+    val seen = LinkedHashMap<String, String>()
+    for (host in listOf("https://www.gog.com", "https://embed.gog.com", "https://login.gog.com")) {
+        val raw = manager.getCookie(host) ?: continue
+        for (pair in raw.split(";")) {
+            val trimmed = pair.trim()
+            val name = trimmed.substringBefore("=", "")
+            if (name.isNotEmpty() && name !in seen) seen[name] = trimmed
+        }
+    }
+    return seen.values.joinToString("; ")
+}
