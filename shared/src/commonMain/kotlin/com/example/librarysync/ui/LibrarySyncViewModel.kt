@@ -545,13 +545,24 @@ class LibrarySyncViewModel(
     }
 
     fun disconnectPlatform(platform: GamePlatform) {
-        if (platform != GamePlatform.STEAM) return
-        steamSessionFlow.value = null
-        gamesFlow.update { current -> current.filterNot { GamePlatform.STEAM in it.platforms } }
+        when (platform) {
+            GamePlatform.STEAM -> {
+                steamSessionFlow.value = null
+                gamesFlow.update { current -> current.filterNot { GamePlatform.STEAM in it.platforms } }
+                sessionStorage.clearSteamCookies()
+            }
+            GamePlatform.GOG -> {
+                // Clearing the session alone would leave the old rows on screen and the card
+                // still saying connected, which is what "Unlink does nothing" looked like.
+                gogSessionFlow.value = null
+                gogDiagnosticsFlow.value = null
+                gamesFlow.update { current -> current.filterNot { GamePlatform.GOG in it.platforms } }
+            }
+            else -> return
+        }
         selectedGameIdFlow.value = null
-        selectedPlatformsFlow.update { it - GamePlatform.STEAM }
+        selectedPlatformsFlow.update { it - platform }
         errorMessageFlow.value = null
-        sessionStorage.clearSteamCookies()
         persistCurrentState()
     }
 
