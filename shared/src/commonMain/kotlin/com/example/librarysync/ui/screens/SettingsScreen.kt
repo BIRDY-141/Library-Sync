@@ -420,8 +420,10 @@ private fun PlatformConnectionCard(
                         Text(
                             text = if (connection.isConnected) {
                                 "${connection.accountHandle} • $gameCount games"
-                            } else {
+                            } else if (platform == GamePlatform.STEAM) {
                                 "Sign in via Steam OpenID 2.0"
+                            } else {
+                                "Not connected yet"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -505,9 +507,12 @@ private fun PlatformConnectionCard(
                         Text("Unlink")
                     }
                 } else {
+                    // Only Steam has a sign-in flow. The other platforms are listed so the
+                    // library is honest about what it supports, not to fake a connection.
                     Button(
                         onClick = onConnect,
                         modifier = Modifier.fillMaxWidth(),
+                        enabled = platform == GamePlatform.STEAM,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AddLink,
@@ -515,7 +520,7 @@ private fun PlatformConnectionCard(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Sign in with Steam")
+                        Text(if (platform == GamePlatform.STEAM) "Sign in with Steam" else "Coming soon")
                     }
                 }
             }
