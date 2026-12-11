@@ -50,6 +50,37 @@ class CommunityAchievementParseTest {
     }
 
     @Test
+    fun realPageShapeKeyedByInternalKeyIsParsed() {
+        // This is the shape the page actually embeds: a map keyed by internal_key, with
+        // unlocked / unlock_time / progress fields inside.
+        val html = page(
+            """{"appid":620,"steamid":"76561197960435530","achievements":{"1":{"internal_key":1,"unlocked":true,"unlock_time":1700000000,"progress":0},"2":{"internal_key":2,"unlocked":false,"unlock_time":0,"progress":0}},"groups":{},"schema_hash":123456}""",
+        )
+        val parsed = SteamRepository.parseCommunityUserAchievements(html, 620)
+        assertEquals(true, parsed?.get("1"))
+        assertEquals(false, parsed?.get("2"))
+    }
+
+    @Test
+    fun entriesKeyedByNameStillCarryTheirInternalKey() {
+        val html = page(
+            """{"appid":620,"achievements":{"ACH.LASER":{"internal_key":3,"unlocked":true,"unlock_time":1712000000}},"groups":{}}""",
+        )
+        val parsed = SteamRepository.parseCommunityUserAchievements(html, 620)
+        assertEquals(true, parsed?.get("ACH.LASER"))
+        assertEquals(true, parsed?.get("3"))
+    }
+
+    @Test
+    fun payloadWithNoRecognisableStateIsIgnored() {
+        // Entries that are there but carry no state we can read must not become "all locked".
+        val html = page(
+            """{"appid":620,"achievements":{"ACH.LASER":{"internal_key":3,"groupid":2},"ACH.WAKE_UP":{"internal_key":2}},"groups":{}}""",
+        )
+        assertNull(SteamRepository.parseCommunityUserAchievements(html, 620))
+    }
+
+    @Test
     fun normalizedKeysAreAlsoPresentSoSchemaNamesCanMatch() {
         val html = page(
             """{"appid":620,"achievements":{"ACH.SURVIVE_CONTAINER_RIDE":{"earned":true}},"groups":{}}""",

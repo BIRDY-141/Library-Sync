@@ -76,8 +76,11 @@ fun GameDetailBottomSheet(
 
     // Steam can return the achievement list without saying which of them are unlocked.
     // In that case the counters come from the trusted progress summary and the
-    // Unlocked/Locked tabs are disabled rather than showing every row as locked.
-    val perAchievementStateKnown = game.achievements.any { it.unlockedKnown }
+    // Unlocked/Locked tabs are disabled rather than showing every row as locked. That only
+    // holds when every row is answered: a partly answered list would make the tab counts
+    // read as "you have unlocked none of these".
+    val perAchievementStateKnown = game.achievements.isNotEmpty() &&
+        game.achievements.all { it.unlockedKnown }
 
     val filteredAchievements = remember(game.achievements, activeTab) {
         when (activeTab) {
