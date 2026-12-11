@@ -758,8 +758,8 @@ class SteamRepository(
                 missingStatsGames.map { dto ->
                     async {
                         schemaSemaphore.withPermit {
-                            if (!session.apiKey.isNullOrBlank() && dto.playtimeForever > 0) {
-                                val playerStats = fetchPlayerAchievementsWithApiKey(session, dto.appid)
+                            if (dto.playtimeForever > 0) {
+                                val playerStats = fetchPlayerAchievements(session, dto.appid)
                                 if (!playerStats.isNullOrEmpty()) {
                                     val unlockedCount = playerStats.values.count { it.achieved == 1 }
                                     val totalCount = playerStats.size
@@ -982,14 +982,17 @@ class SteamRepository(
     ): Result<SteamGameDetailEnrichment> = runCatching {
         val schemaAchievements = fetchGameAchievementSchema(appId)
 
-        val playerAchievementsByApiName = fetchPlayerAchievementsWithApiKey(session, appId)
+        val playerAchievementsByApiName = fetchPlayerAchievements(session, appId)
         val unlockedTitlesFromTop = if (playerAchievementsByApiName == null) {
-            val fromTop = fetchUnlockedAchievementNamesViaTop(session, appId)
-            val fromXml = fetchUnlockedAchievementNamesViaXml(session.steamId64, appId)
-            fromTop + fromXml
+            fetchUnlockedAchievementNamesViaTop(session, appId)
         } else {
             emptySet()
         }
+        // If no source can say which achievements are unlocked, the list is schema only.
+        // Marking every row "locked" would contradict the unlocked count we already trust
+        // from GetAchievementsProgress, so the flag travels to the UI instead.
+        val perAchievementStateKnown =
+            playerAchievementsByApiName != null || unlockedTitlesFromTop.isNotEmpty()
 
         val mergedAchievements = if (schemaAchievements.isNotEmpty()) {
             schemaAchievements.map { schema ->
@@ -1016,6 +1019,7 @@ class SteamRepository(
                         if (schema.hidden && !unlocked) "Hidden achievement" else ""
                     },
                     unlocked = unlocked,
+                    unlockedKnown = perAchievementStateKnown || playerMatch != null,
                     unlockedAtLabel = unlockedLabel,
                     rarityPercent = rarity,
                     iconUrl = iconUrl,
@@ -1062,14 +1066,19 @@ class SteamRepository(
         }.getOrDefault(emptyList())
     }
 
-    private suspend fun fetchPlayerAchievementsWithApiKey(
+    private suspend fun fetchPlayerAchievements(
         session: SteamSession,
         appId: Int,
     ): Map<String, PlayerAchievementDto>? {
-        val apiKey = session.apiKey?.takeIf { it.isNotBlank() } ?: return null
+        val apiKey = session.apiKey?.takeIf { it.isNotBlank() }
+        val token = session.accessToken?.takeIf { it.isNotBlank() }
+            ?: extractAccessTokenFromCookies(session.communityCookies)
+        if (apiKey == null && token == null) return null
         return runCatching {
             val response = client.get("https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/") {
-                parameter("key", apiKey)
+                // The Web API key is optional: the OpenID login already gives us an access
+                // token, and this endpoint accepts it for the signed-in user.
+                if (apiKey != null) parameter("key", apiKey) else parameter("access_token", token)
                 parameter("steamid", session.steamId64)
                 parameter("appid", appId)
                 parameter("l", "english")
@@ -1124,37 +1133,26 @@ class SteamRepository(
         }.getOrDefault(emptySet())
     }
 
-    private suspend fun fetchUnlockedAchievementNamesViaXml(
-        steamId64: String,
-        appId: Int,
-    ): Set<String> {
-        return runCatching {
-            val response = client.get("https://steamcommunity.com/profiles/$steamId64/stats/$appId/?xml=1") {
-                header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
-            }
-            if (!response.status.isSuccess()) return emptySet()
-            val text = response.bodyAsText()
-            val unlockedNames = mutableSetOf<String>()
-            val regex = Regex("(?s)<achievement closed=\"1\">(.*?)</achievement>")
-            val nameRegex = Regex("(?s)<name><!\\[CDATA\\[(.*?)\\]\\]></name>|<name>(.*?)</name>")
-            val apiNameRegex = Regex("(?s)<apiname><!\\[CDATA\\[(.*?)\\]\\]></apiname>|<apiname>(.*?)</apiname>")
-
-            regex.findAll(text).forEach { match ->
-                val block = match.groupValues[1]
-                val nameMatch = nameRegex.find(block)
-                if (nameMatch != null) {
-                    val n = nameMatch.groupValues[1].ifBlank { nameMatch.groupValues[2] }
-                    if (n.isNotBlank()) unlockedNames.add(normalizeAchievementKey(n))
-                }
-                val apiNameMatch = apiNameRegex.find(block)
-                if (apiNameMatch != null) {
-                    val apiN = apiNameMatch.groupValues[1].ifBlank { apiNameMatch.groupValues[2] }
-                    if (apiN.isNotBlank()) unlockedNames.add(normalizeAchievementKey(apiN))
-                }
-            }
-            unlockedNames
-        }.getOrDefault(emptySet())
-    }
+    /**
+     * Steam's older image path (/steam/apps/<appid>/header.jpg) is gone for newer apps:
+     * anything published after the store moved to hashed asset paths answers 404 there,
+     * which is why those cards fell back to a placeholder. The store API is the only
+     * place that knows the current URL for those apps.
+     */
+    suspend fun resolveCoverUrl(appId: Int): String? = runCatching {
+        val response = client.get("https://store.steampowered.com/api/appdetails") {
+            parameter("appids", appId)
+            parameter("l", "english")
+            parameter("filters", "basic")
+        }
+        if (!response.status.isSuccess()) return null
+        val appNode = steamJson.parseToJsonElement(response.bodyAsText()).jsonObject[appId.toString()]?.jsonObject
+            ?: return null
+        if (appNode["success"]?.jsonPrimitive?.booleanOrNull != true) return null
+        val data = appNode["data"]?.jsonObject ?: return null
+        data["header_image"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: data["capsule_image"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     private suspend fun fetchStoreMetadata(appId: Int): Pair<List<String>, Int?> {
         return runCatching {

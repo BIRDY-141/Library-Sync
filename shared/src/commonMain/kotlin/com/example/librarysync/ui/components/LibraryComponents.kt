@@ -142,6 +142,7 @@ fun GameCoverArt(
     game: Game,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    onCoverError: (() -> Unit)? = null,
 ) {
     val platformContext = LocalPlatformContext.current
     val candidateUrls = remember(game.coverUrl, game.steamAppId) {
@@ -158,6 +159,7 @@ fun GameCoverArt(
     }
 
     var urlIndex by remember(candidateUrls) { mutableStateOf(0) }
+    var reportedFailure by remember(candidateUrls) { mutableStateOf(false) }
     val currentUrl = candidateUrls.getOrNull(urlIndex)
 
     val request = remember(currentUrl, platformContext) {
@@ -251,6 +253,11 @@ fun GameCoverArt(
                     if (state is AsyncImagePainter.State.Error) {
                         if (urlIndex < candidateUrls.lastIndex) {
                             urlIndex++
+                        } else if (!reportedFailure) {
+                            // Every deterministic candidate is dead. Let the caller look the
+                            // real asset up once instead of leaving a placeholder behind.
+                            reportedFailure = true
+                            onCoverError?.invoke()
                         }
                     }
                 },
@@ -265,6 +272,7 @@ fun ExpressiveGameCard(
     game: Game,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onCoverError: () -> Unit = {},
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = game.achievementProgress,
@@ -469,6 +477,7 @@ fun CompactGameRow(
     game: Game,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onCoverError: () -> Unit = {},
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = game.achievementProgress,
