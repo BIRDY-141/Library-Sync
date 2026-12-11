@@ -115,6 +115,28 @@ data class SteamGameAchievementDto(
     @SerialName("icon_gray") val iconGray: String = "",
     val hidden: Boolean = false,
     @SerialName("player_percent_unlocked") val playerPercentUnlocked: String = "0",
+    // The user's achievement state is keyed by this number, not by api name.
+    @SerialName("internal_key") val internalKey: Int = 0,
+)
+
+@Serializable
+data class GetUserAchievementsEnvelope(
+    val response: GetUserAchievementsResponse = GetUserAchievementsResponse(),
+)
+
+@Serializable
+data class GetUserAchievementsResponse(
+    val achievements: List<SteamUserAchievementDto> = emptyList(),
+    @SerialName("schema_hash") val schemaHash: Long = 0,
+)
+
+/** One row of IPlayerService/GetUserAchievements: the signed-in user's state for an app. */
+@Serializable
+data class SteamUserAchievementDto(
+    @SerialName("internal_key") val internalKey: Int = 0,
+    val unlocked: Boolean = false,
+    @SerialName("unlock_time") val unlockTime: Long = 0,
+    @SerialName("progress_int") val progressInt: Int = 0,
 )
 
 @Serializable
@@ -983,14 +1005,16 @@ class SteamRepository(
         session: SteamSession,
         appId: Int,
         nowEpochSeconds: Long = currentEpochSeconds(),
+        expectedUnlockedCount: Int? = null,
     ): Result<SteamGameDetailEnrichment> = runCatching {
         val schemaAchievements = fetchGameAchievementSchema(appId)
 
         val playerAchievementsByApiName = fetchPlayerAchievements(session, appId)
-        // Keyless routes, in order: the signed-in community page (needs the cookies from
-        // sign-in), then the top-achievements endpoint.
+        // Keyless routes, in order: the Web API call the community page itself makes (it needs
+        // the session token from sign-in, not an API key), then the page's own embedded state.
         val communityState = if (playerAchievementsByApiName == null) {
-            fetchAchievementStateFromCommunityPage(session, appId)
+            fetchAchievementStateFromUserAchievements(session, appId)
+                ?: fetchAchievementStateFromCommunityPage(session, appId)
         } else {
             null
         }
@@ -999,25 +1023,34 @@ class SteamRepository(
         } else {
             emptySet()
         }
-        // If no source can say which achievements are unlocked, the list is schema only.
-        // Marking every row "locked" would contradict the unlocked count we already trust
-        // from GetAchievementsProgress, so the flag travels to the UI instead.
-        val perAchievementStateKnown = playerAchievementsByApiName != null ||
-            communityState != null ||
-            unlockedTitlesFromTop.isNotEmpty()
-
+        // A source that answers for some achievements but not for others is not a source that
+        // says "everything else is locked". Each row carries its own known/unknown flag, and
+        // the list is only marked when every row is answered and the total agrees with the
+        // unlocked count we already trust from GetAchievementsProgress.
         val mergedAchievements = if (schemaAchievements.isNotEmpty()) {
             schemaAchievements.map { schema ->
                 val playerMatch = playerAchievementsByApiName?.get(schema.internalName)
+                val communityMatch = communityState?.let { state ->
+                    // The payload is keyed by internal_key, so that is the only exact match.
+                    // The name keys are kept for payload shapes that use them instead.
+                    (schema.internalKey.takeIf { it > 0 }?.let { state[it.toString()] })
+                        ?: state[schema.internalName]
+                        ?: state[normalizeAchievementKey(schema.internalName)]
+                        ?: state[normalizeAchievementKey(schema.localizedName)]
+                }
+                val topMatch = normalizeAchievementKey(schema.localizedName) in unlockedTitlesFromTop ||
+                    normalizeAchievementKey(schema.internalName) in unlockedTitlesFromTop
                 val unlocked = when {
                     playerMatch != null -> playerMatch.achieved == 1
-                    communityState != null -> communityState[schema.internalName]
-                        ?: communityState[normalizeAchievementKey(schema.internalName)]
-                        ?: communityState[normalizeAchievementKey(schema.localizedName)]
-                        ?: false
-                    else -> normalizeAchievementKey(schema.localizedName) in unlockedTitlesFromTop ||
-                        normalizeAchievementKey(schema.internalName) in unlockedTitlesFromTop
+                    communityMatch != null -> communityMatch
+                    else -> topMatch
                 }
+                // The top-achievements route lists only the unlocked names, so a name missing
+                // from a non-empty set really does mean locked. A name missing from the
+                // community payload means the page did not say.
+                val unlockedKnown = playerMatch != null ||
+                    communityMatch != null ||
+                    unlockedTitlesFromTop.isNotEmpty()
                 val unlockedLabel = playerMatch?.unlocktime
                     ?.takeIf { unlocked && it > 0L }
                     ?.let { formatRelativeEpochSeconds(it, nowEpochSeconds) }
@@ -1035,7 +1068,7 @@ class SteamRepository(
                         if (schema.hidden && !unlocked) "Hidden achievement" else ""
                     },
                     unlocked = unlocked,
-                    unlockedKnown = perAchievementStateKnown || playerMatch != null,
+                    unlockedKnown = unlockedKnown,
                     unlockedAtLabel = unlockedLabel,
                     rarityPercent = rarity,
                     iconUrl = iconUrl,
@@ -1062,7 +1095,13 @@ class SteamRepository(
         val storeMeta = fetchStoreMetadata(appId)
 
         SteamGameDetailEnrichment(
-            achievements = mergedAchievements,
+            // A Web API key answers for the user directly, so its rows are taken as they come.
+            // The keyless routes are cross-checked against the trusted progress count instead.
+            achievements = if (playerAchievementsByApiName == null) {
+                reconcilePerAchievementState(mergedAchievements, expectedUnlockedCount)
+            } else {
+                mergedAchievements
+            },
             genres = storeMeta.first,
             releaseYear = storeMeta.second,
         )
@@ -1102,7 +1141,38 @@ class SteamRepository(
             if (!response.status.isSuccess()) return null
             val envelope = steamJson.decodeFromString<GetPlayerAchievementsEnvelope>(response.bodyAsText())
             if (!envelope.playerstats.success) return null
-            envelope.playerstats.achievements.associateBy { it.apiname }
+            // An empty list is Steam answering with nothing, not with "nothing unlocked".
+            envelope.playerstats.achievements.associateBy { it.apiname }.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    /**
+     * The community achievements page renders from IPlayerService/GetUserAchievements, which it
+     * calls with the session's access token and no API key. The token is the JWT inside the
+     * steamLoginSecure cookie captured at sign-in, so the app can make the same call.
+     *
+     * Returns internal_key -> unlocked, or null when the call gave us no state.
+     */
+    private suspend fun fetchAchievementStateFromUserAchievements(
+        session: SteamSession,
+        appId: Int,
+    ): Map<String, Boolean>? {
+        val token = session.accessToken?.takeIf { it.isNotBlank() }
+            ?: extractAccessTokenFromCookies(session.communityCookies)
+            ?: return null
+        return runCatching {
+            val response = client.get("https://api.steampowered.com/IPlayerService/GetUserAchievements/v1/") {
+                parameter("access_token", token)
+                parameter("steamid", session.steamId64)
+                parameter("appid", appId)
+                parameter("format", "json")
+            }
+            if (!response.status.isSuccess()) return null
+            val envelope = steamJson.decodeFromString<GetUserAchievementsEnvelope>(response.bodyAsText())
+            envelope.response.achievements
+                .filter { it.internalKey > 0 }
+                .associate { it.internalKey.toString() to it.unlocked }
+                .takeIf { it.isNotEmpty() }
         }.getOrNull()
     }
 
@@ -1113,7 +1183,8 @@ class SteamRepository(
      * that object comes back empty, so the page has to be fetched with the cookies captured
      * at sign-in.
      *
-     * Returns api-name -> unlocked, or null when the page carries no usable state.
+     * Returns internal_key (or api name, when the payload uses names) -> unlocked, or null when
+     * the page carries no usable state.
      */
     private suspend fun fetchAchievementStateFromCommunityPage(
         session: SteamSession,
@@ -1336,10 +1407,14 @@ class SteamRepository(
                 return null
             }
 
-            fun record(name: String?, state: Boolean) {
-                val cleaned = name?.takeIf { it.isNotBlank() } ?: return
-                result[cleaned] = state
-                result[normalizeAchievementKey(cleaned)] = state
+            fun record(name: String?, state: Boolean, internalKey: String? = null) {
+                val cleaned = name?.takeIf { it.isNotBlank() }
+                if (cleaned != null) {
+                    result[cleaned] = state
+                    result[normalizeAchievementKey(cleaned)] = state
+                }
+                // The page keys this map by internal_key, which is how the schema is matched.
+                internalKey?.takeIf { it.isNotBlank() }?.let { result[it] = state }
             }
 
             when (achievementsNode) {
@@ -1350,7 +1425,16 @@ class SteamRepository(
                                 value.booleanOrNull ?: value.contentOrNull?.toLongOrNull()?.let { it > 0L }
                             else -> readState(value)
                         }
-                        if (state != null) record(name, state)
+                        if (state != null) {
+                            record(
+                                name = name,
+                                state = state,
+                                internalKey = (value as? JsonObject)
+                                    ?.get("internal_key")
+                                    ?.jsonPrimitive
+                                    ?.contentOrNull,
+                            )
+                        }
                     }
                 }
                 is JsonArray -> {
@@ -1360,7 +1444,13 @@ class SteamRepository(
                             ?: obj["api_name"]?.jsonPrimitive?.contentOrNull
                             ?: obj["name"]?.jsonPrimitive?.contentOrNull
                         val state = readState(obj)
-                        if (state != null) record(name, state)
+                        if (state != null) {
+                            record(
+                                name = name,
+                                state = state,
+                                internalKey = obj["internal_key"]?.jsonPrimitive?.contentOrNull,
+                            )
+                        }
                     }
                 }
                 else -> return null
@@ -1476,6 +1566,30 @@ class SteamRepository(
                 i++
             }
             return out.toString()
+        }
+
+        /**
+         * Keeps the per-row unlocked flags only when every row was answered and, when we know
+         * the unlocked count from GetAchievementsProgress, when the two agree.
+         *
+         * A keyless source that answers for nothing, or for a different set of achievements
+         * than the schema lists, must not turn into "you have unlocked none of these". When the
+         * flags cannot be trusted the rows go back to unknown, and the sheet shows the counts
+         * it already trusts instead of a wrong zero.
+         */
+        fun reconcilePerAchievementState(
+            achievements: List<Achievement>,
+            expectedUnlockedCount: Int?,
+        ): List<Achievement> {
+            if (achievements.isEmpty()) return achievements
+            val everyRowAnswered = achievements.all { it.unlockedKnown }
+            val agreesWithTrustedCount = expectedUnlockedCount == null ||
+                achievements.count { it.unlocked } == expectedUnlockedCount
+            return if (everyRowAnswered && agreesWithTrustedCount) {
+                achievements
+            } else {
+                achievements.map { it.copy(unlocked = false, unlockedKnown = false) }
+            }
         }
 
         private fun normalizeAchievementKey(name: String): String =
