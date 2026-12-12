@@ -91,14 +91,47 @@ class EaRepository(
         }
         val items = parseOwnedGames(body)
         lastSyncDiagnostics = describeLibrary(response.status.value, items, body)
-        // Playtime comes in one batched call for every slug, not one call per game.
+        // One batched call for every game's playtime. Art is deliberately NOT fetched here: it is a
+        // page per game, and it used to hold the whole sync hostage for seconds before anything
+        // appeared on screen. coversFor() fills it afterwards, from the cache when it can.
         val slugs = items.map { it.slug }.filter { it.isNotBlank() }.distinct()
         val playtime = runCatching { fetchPlaytime(token, slugs) }.getOrDefault(emptyMap())
-        // Covers are the game page's own og:image; a handful at a time so the sync stays quick.
-        val covers = fetchCovers(items.map { it.slug }.filter { it.isNotBlank() }.distinct())
+        slugByGameId.clear()
         items.mapNotNull { row ->
-            row.toGame(existingFavorites, playtime[row.slug], covers[row.slug])
+            val game = row.toGame(existingFavorites, playtime[row.slug], coverCache[row.slug])
+            if (game != null && row.slug.isNotBlank()) slugByGameId[game.id] = row.slug
+            game
         }
+    }
+
+    /** game id -> slug for the last library read, so art can be fetched after the games show. */
+    private val slugByGameId = mutableMapOf<String, String>()
+
+    /** Art already found, so a re-sync does not fetch the same page twice. */
+    private val coverCache = mutableMapOf<String, String>()
+
+    /** Fills covers for games that still have none. Cached slugs cost nothing. */
+    suspend fun coversFor(games: List<Game>): Map<String, String> {
+        val wanted = games.filter { it.coverUrl.isNullOrBlank() }
+            .mapNotNull { game -> slugByGameId[game.id]?.let { slug -> game.id to slug } }
+            .filter { (_, slug) -> slug !in coverCache }
+            .distinctBy { it.second }
+        if (wanted.isEmpty()) return emptyMap()
+        val found = mutableMapOf<String, String>()
+        for (batch in wanted.take(MAX_COVERS).chunked(6)) {
+            val results = coroutineScope {
+                batch.map { (gameId, slug) ->
+                    async { Triple(gameId, slug, runCatching { fetchCover(slug) }.getOrNull()) }
+                }.awaitAll()
+            }
+            for ((gameId, slug, url) in results) {
+                if (url != null) {
+                    coverCache[slug] = url
+                    found[gameId] = url
+                }
+            }
+        }
+        return found
     }
 
     /** One call for every game: me.recentGames(gameSlugs:[...]). */
@@ -112,28 +145,27 @@ class EaRepository(
         return parsePlaytime(response.bodyAsText())
     }
 
-    /** The game page's own og:image, in small batches. */
-    private suspend fun fetchCovers(slugs: List<String>): Map<String, String> {
-        if (slugs.isEmpty()) return emptyMap()
-        val found = mutableMapOf<String, String>()
-        for (batch in slugs.take(MAX_COVERS).chunked(6)) {
-            val results = coroutineScope {
-                batch.map { slug ->
-                    async { slug to runCatching { fetchCover(slug) }.getOrNull() }
-                }.awaitAll()
-            }
-            for ((slug, url) in results) if (url != null) found[slug] = url
-        }
-        return found
-    }
-
+    /**
+     * EA's game pages live at /games/<slug>, and for many titles at /games/<franchise>/<slug>. The
+     * franchise segment is not in the payload, so both shapes are tried and the first page that
+     * advertises an og:image wins.
+     */
     suspend fun fetchCover(slug: String): String? {
-        val response = client.get("https://www.ea.com/games/" + slug) {
-            header("User-Agent", USER_AGENT)
-            header("Accept", "text/html")
+        for (url in listOf(
+            "https://www.ea.com/games/" + slug,
+            "https://www.ea.com/games/" + slug + "/" + slug,
+        )) {
+            val response = runCatching {
+                client.get(url) {
+                    header("User-Agent", USER_AGENT)
+                    header("Accept", "text/html")
+                }
+            }.getOrNull() ?: continue
+            if (response.status.value !in 200..299) continue
+            val cover = parseCoverUrl(response.bodyAsText())
+            if (cover != null) return cover
         }
-        if (response.status.value !in 200..299) return null
-        return parseCoverUrl(response.bodyAsText())
+        return null
     }
 
     private suspend fun graphql(token: String, query: String): HttpResponse =
@@ -205,7 +237,10 @@ class EaRepository(
             val me = data["me"] as? JsonObject ?: return emptyList()
             val owned = me["ownedGameProducts"] as? JsonObject ?: return emptyList()
             val items = owned["items"] as? JsonArray ?: return emptyList()
-            return items.mapNotNull { element ->
+            // One game can arrive as several entitlements (a base game and its editions), which is
+            // how "Titanfall 2" showed up twice. Deduplicate by slug, keeping the first titled row.
+            val deduped = LinkedHashMap<String, EaOwnedGame>()
+            for (game in items.mapNotNull { element ->
                 val row = element as? JsonObject ?: return@mapNotNull null
                 val product = row["product"] as? JsonObject
                 val base = product?.get("baseItem") as? JsonObject
@@ -219,7 +254,12 @@ class EaRepository(
                     slug = product?.string("gameSlug").orEmpty(),
                     status = row.string("status"),
                 )
+            }) {
+                val key = game.slug.ifBlank { game.id }
+                val existing = deduped[key]
+                if (existing == null || existing.title.startsWith("EA game ")) deduped[key] = game
             }
+            return deduped.values.toList()
         }
 
         const val MAX_COVERS = 60

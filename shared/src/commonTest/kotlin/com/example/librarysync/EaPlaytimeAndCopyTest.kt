@@ -97,3 +97,35 @@ class EaPlaytimeAndCopyTest {
         )
     }
 }
+
+/** The card shows a name and a count; a raw HTTP line is debugging detail behind a tap. */
+class CardCopyTest {
+
+    @Test
+    fun aSuccessfulSyncShowsNoExtraLine() {
+        kotlin.test.assertNull(
+            com.example.librarysync.ui.components.cardFailureLine(
+                "owned games HTTP 200, items 20, first: A Way Out, games 20",
+            ),
+        )
+        kotlin.test.assertNull(com.example.librarysync.ui.components.cardFailureLine(null))
+    }
+
+    @Test
+    fun aFailedSyncShowsOneShortLine() {
+        for (line in listOf(
+            "entitlements HTTP 404, items 0",
+            "EA library read failed: timeout",
+            "EA's gateway answered HTTP 503",
+            "EA's backend did not answer: timeout",
+            "Your EA session has expired.",
+        )) {
+            val shown = com.example.librarysync.ui.components.cardFailureLine(line)
+            kotlin.test.assertEquals(
+                "Last sync did not finish. Tap the status to see why.",
+                shown,
+                "for: $line",
+            )
+        }
+    }
+}

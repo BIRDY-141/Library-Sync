@@ -17,3 +17,18 @@ fun noAchievementsLabel(game: Game): String = when (game.platforms.firstOrNull()
     GamePlatform.EPIC -> "No Epic achievements"
     null -> "No achievements reported yet"
 }
+
+/**
+ * The card shows a service name, an account and a count. A raw HTTP line is debugging detail, not
+ * something to read on a phone: it lives behind a tap. Only a short human line appears by itself,
+ * and only when the last sync actually failed.
+ */
+fun cardFailureLine(diagnostics: String?): String? {
+    if (diagnostics.isNullOrBlank()) return null
+    val looksFailed = diagnostics.contains("failed", ignoreCase = true) ||
+        diagnostics.contains("HTTP 4", ignoreCase = true) ||
+        diagnostics.contains("HTTP 5", ignoreCase = true) ||
+        diagnostics.contains("did not answer", ignoreCase = true) ||
+        diagnostics.contains("expired", ignoreCase = true)
+    return if (looksFailed) "Last sync did not finish. Tap the status to see why." else null
+}

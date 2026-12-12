@@ -78,3 +78,21 @@ class EaParsingTest {
         assertTrue(line.contains("Battlefield"))
     }
 }
+
+/** "Titanfall 2" showed up twice: two entitlements for one game. One game, one row. */
+class EaDedupeTest {
+
+    @Test
+    fun theSameGameArrivingTwiceBecomesOneRow() {
+        val body = """
+            {"data":{"me":{"ownedGameProducts":{"items":[
+              {"id":"offer-1","status":"ACTIVE","product":{"id":"1","name":"Titanfall 2","gameSlug":"titanfall-2","baseItem":{"title":"Titanfall 2"}}},
+              {"id":"offer-2","status":"ACTIVE","product":{"id":"1","name":"Titanfall 2","gameSlug":"titanfall-2","baseItem":{"title":"Titanfall 2"}}},
+              {"id":"offer-3","status":"ACTIVE","product":{"id":"2","name":"A Way Out","gameSlug":"a-way-out","baseItem":{"title":"A Way Out"}}}
+            ]}}}}
+        """.trimIndent()
+        val games = EaRepository.parseOwnedGames(body)
+        assertEquals(2, games.size)
+        assertEquals(listOf("Titanfall 2", "A Way Out"), games.map { it.title })
+    }
+}

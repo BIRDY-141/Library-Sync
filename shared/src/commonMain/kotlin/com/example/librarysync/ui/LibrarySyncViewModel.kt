@@ -476,6 +476,19 @@ class LibrarySyncViewModel(
                 eaDiagnosticsFlow.value = (eaRepository.lastSyncDiagnostics ?: "EA library read") +
                     ", games " + eaGames.size
                 persistCurrentState()
+                // Art is a page per game, so it lands after the games are on screen instead of
+                // holding the sync for seconds. Cached slugs cost nothing on a re-sync.
+                if (eaGames.isNotEmpty()) {
+                    val covers = eaRepository.coversFor(eaGames)
+                    if (covers.isNotEmpty()) {
+                        gamesFlow.update { current ->
+                            current.map { game ->
+                                covers[game.id]?.let { url -> game.copy(coverUrl = url) } ?: game
+                            }
+                        }
+                        persistCurrentState()
+                    }
+                }
             },
             onFailure = { error ->
                 eaDiagnosticsFlow.value = "EA library read failed: " + (error.message ?: "unknown error")
@@ -669,11 +682,15 @@ class LibrarySyncViewModel(
                 eaDiagnosticsFlow.value = seenLine
                 return@launch
             }
-            val probe = eaRepository.probeToken(token)
-            eaDiagnosticsFlow.value = seenLine + " - " + probe.verdict
-            if (probe.status in 200..299) {
-                // The token works, so ask EA who it belongs to, then read the library with it.
-                val identity = eaRepository.fetchIdentity(token).getOrNull()
+            // Identity answers the same question the probe did, so it is one call, not two.
+            val identityResult = eaRepository.fetchIdentity(token)
+            val identity = identityResult.getOrNull()
+            eaDiagnosticsFlow.value = seenLine + " - " + if (identity != null) {
+                "EA accepted the token"
+            } else {
+                "EA refused the token: " + (identityResult.exceptionOrNull()?.message ?: "no player")
+            }
+            if (identity != null) {
                 val session = EaSession(
                     accessToken = token,
                     pid = identity?.pid.orEmpty(),

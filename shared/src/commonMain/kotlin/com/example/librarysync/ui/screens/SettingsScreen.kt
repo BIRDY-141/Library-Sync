@@ -1,6 +1,7 @@
 package com.example.librarysync.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +73,7 @@ import com.example.librarysync.domain.model.PlatformConnection
 import com.example.librarysync.ui.LibraryUiState
 import com.example.librarysync.ui.components.LocalOnlyDisclaimer
 import com.example.librarysync.ui.components.PlatformIcon
+import com.example.librarysync.ui.components.cardFailureLine
 import com.example.librarysync.ui.theme.ThemeMode
 import com.example.librarysync.utils.BackHandler
 
@@ -369,6 +371,25 @@ private fun PlatformConnectionCard(
 ) {
     val platform = connection.platform
     val avatarShape = MaterialShapes.Cookie7Sided.toShape()
+    var showDetails by remember { mutableStateOf(false) }
+
+    if (showDetails) {
+        AlertDialog(
+            onDismissRequest = { showDetails = false },
+            title = { Text(platform.displayName) },
+            text = {
+                Text(
+                    text = connection.diagnostics?.takeIf { it.isNotBlank() }
+                        ?: "No sync details yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showDetails = false }) { Text("Close") }
+            },
+        )
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -468,6 +489,7 @@ private fun PlatformConnectionCard(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.clickable { showDetails = true },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -490,14 +512,13 @@ private fun PlatformConnectionCard(
                 }
             }
 
-            // A sibling of the header row, not a child of it. Inside the row it took the width and
-            // the service name wrapped one character per line, which is what he kept seeing.
-            connection.diagnostics?.takeIf { it.isNotBlank() }?.let { diagnostics ->
+            // A short human line only when the last sync failed. The raw HTTP line is debugging
+            // detail and lives behind a tap on the status chip.
+            cardFailureLine(connection.diagnostics)?.let { line ->
                 Text(
-                    text = diagnostics,
+                    text = line,
                     style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
