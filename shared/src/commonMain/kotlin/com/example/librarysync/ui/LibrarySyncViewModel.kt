@@ -988,6 +988,47 @@ class LibrarySyncViewModel(
                 ubisoftSessionFlow.value = session.copy(lastSyncedLabel = "Just now")
                 ubisoftDiagnosticsFlow.value = ubisoftRepository.lastSyncDiagnostics
                 persistCurrentState()
+                // Ubisoft's own payload names no art, so covers come from Steam by title with the
+                // same guard and the same threshold EA uses. Its own coroutine: a cover that will
+                // not resolve can never fail the sync.
+                val ubiBase = ubisoftDiagnosticsFlow.value ?: ""
+                viewModelScope.launch {
+                    try {
+                        val missing = gamesFlow.value
+                            .filter { GamePlatform.UBISOFT in it.platforms }
+                            .filter { it.coverUrl.isNullOrBlank() }
+                        if (missing.isEmpty()) return@launch
+                        val found = mutableMapOf<String, String>()
+                        val unmatched = mutableListOf<String>()
+                        for (game in missing) {
+                            val match = steamArtLookup.matchFor(game.title)
+                            if (match != null) {
+                                found[game.id] = match.url
+                            } else {
+                                unmatched += game.title
+                            }
+                        }
+                        if (found.isNotEmpty()) {
+                            gamesFlow.update { current ->
+                                current.map { game ->
+                                    found[game.id]?.let { url -> game.copy(coverUrl = url) } ?: game
+                                }
+                            }
+                            persistCurrentState()
+                        }
+                        ubisoftDiagnosticsFlow.value = ubiBase +
+                            "; art by title: " + found.size + " of " + missing.size +
+                            (if (unmatched.isEmpty()) {
+                                ""
+                            } else {
+                                "; no match for " + unmatched.take(3).joinToString(", ") +
+                                    (if (unmatched.size > 3) " +" + (unmatched.size - 3) else "")
+                            })
+                    } catch (error: Throwable) {
+                        ubisoftDiagnosticsFlow.value = ubiBase +
+                            "; art failed: " + (error.message ?: "unknown error")
+                    }
+                }
             },
             onFailure = { error ->
                 if (error is UbisoftSessionExpiredException) {

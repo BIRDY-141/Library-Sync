@@ -132,6 +132,7 @@ class UbisoftRepository(
         val spaceIds = entitlements.map { it.spaceId }.filter { it.isNotBlank() }.distinct()
         val games = if (spaceIds.isEmpty()) emptyList() else fetchOwnedGames(session, spaceIds)
         val played = runCatching { fetchGamesPlayed(session) }.getOrDefault(emptyMap())
+        playtimeNote = null
         // Achievements come from the launcher's socket service, not HTTP. If it refuses, the rest
         // of the card is unaffected and the rows simply carry no achievement count.
         val achievementRead = runCatching {
@@ -144,7 +145,7 @@ class UbisoftRepository(
             ", achievements " + unlockedAchievements.size +
             " (" + achievementRead.steps + ")"
 
-        games.map { game ->
+        val built = games.map { game ->
             val playtime = runCatching { fetchPlaytime(session, game.spaceId) }.getOrNull()
             val lastPlayed = played[game.spaceId]
             val gameId = "ubisoft-" + game.spaceId
@@ -162,6 +163,8 @@ class UbisoftRepository(
                 unlockedAchievementsOverride = unlockedAchievements[game.spaceId],
             )
         }
+        playtimeNote?.let { note -> lastSyncDiagnostics = lastSyncDiagnostics + "; " + note }
+        built
     }
 
     private suspend fun fetchEntitlements(session: UbisoftSession): List<UbiEntitlement> {
@@ -199,14 +202,45 @@ class UbisoftRepository(
         return parseOwnedGames(body)
     }
 
-    /** Playtime in minutes, or null when Ubisoft says it has no stats for the game (HTTP 412). */
+    /**
+     * Playtime in minutes, or null when Ubisoft says it has no stats for the game.
+     *
+     * The statscard is a profile endpoint, so the path carries the profile id, not the account id
+     * (they are different ids, and the wrong one answers with an error rather than a number).
+     * "me" is tried second because it is the same namespace and Ubisoft accepts it elsewhere.
+     * Whatever came back is recorded once, so the card can say why there is no number instead of
+     * showing a silent zero.
+     */
     private suspend fun fetchPlaytime(session: UbisoftSession, spaceId: String): Int? {
-        val response = client.get(
-            "https://public-ubiservices.ubi.com/v1/profiles/${session.userId}/statscard?spaceId=$spaceId",
-        ) { sessionHeaders(session, "en-GB") }
-        if (!response.status.isSuccess()) return null
-        return parsePlaytimeMinutes(response.bodyAsText())
+        val ids = listOfNotNull(session.profileId.takeIf { it.isNotBlank() }, "me").distinct()
+        for (id in ids) {
+            val response = client.get(
+                "https://public-ubiservices.ubi.com/v1/profiles/$id/statscard?spaceId=$spaceId",
+            ) {
+                sessionHeaders(session, "en-GB")
+                header("Ubi-SpaceId", spaceId)
+            }
+            val body = response.bodyAsText()
+            if (playtimeNote == null) {
+                playtimeNote = "statscard " + response.status.value + " as " +
+                    (if (id == "me") "me" else "profile") +
+                    " fields " + describeFields(body)
+            }
+            if (!response.status.isSuccess()) continue
+            val minutes = parsePlaytimeMinutes(body)
+            if (minutes != null) return minutes
+        }
+        return null
     }
+
+    /** The first level's field names, so a wrong shape is a named finding, not a guess. */
+    private fun describeFields(body: String): String = runCatching {
+        val root = json.parseToJsonElement(body).jsonObject
+        root.keys.joinToString(",").take(80).ifBlank { "none" }
+    }.getOrDefault("unparsable")
+
+    /** Recorded once per sync: what the statscard answered, for the status line. */
+    private var playtimeNote: String? = null
 
     private suspend fun fetchGamesPlayed(session: UbisoftSession): Map<String, String> {
         val response = client.get("https://public-ubiservices.ubi.com/v1/profiles/me/gamesplayed") {

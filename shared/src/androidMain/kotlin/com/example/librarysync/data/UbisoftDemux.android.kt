@@ -6,6 +6,7 @@ import java.net.InetSocketAddress
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -24,8 +25,24 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
     userId: String,
     productIds: List<String>,
 ): UbisoftAchievementRead = withContext(Dispatchers.IO) {
+    // Probed against the live service: the same authenticate is sometimes answered and sometimes
+    // met with a closed socket, so a silent attempt is retried once on a fresh connection before
+    // the card is told there are no achievements.
+    val first = readAchievementsOnce(ticket, userId, productIds)
+    val silent = first.counts.isEmpty() && first.steps.contains("no answer")
+    if (!silent) return@withContext first
+    delay(700)
+    val second = readAchievementsOnce(ticket, userId, productIds)
+    second.copy(steps = second.steps + " (retried)")
+}
+
+private suspend fun readAchievementsOnce(
+    ticket: String,
+    userId: String,
+    productIds: List<String>,
+): UbisoftAchievementRead {
     if (ticket.isBlank() || userId.isBlank() || productIds.isEmpty()) {
-        return@withContext UbisoftAchievementRead(steps = "no session")
+        return UbisoftAchievementRead(steps = "no session")
     }
     var steps = "start"
     var socket: SSLSocket? = null
@@ -49,9 +66,9 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
             .toByteArray()
         requestId++
         val patchRsp = request(output, input, patchReq, expectPush = false)
-            ?: return@withContext UbisoftAchievementRead(steps = steps + ", patch no answer")
+            ?: return UbisoftAchievementRead(steps = steps + ", patch no answer")
         val version = readPatchVersion(patchRsp)
-            ?: return@withContext UbisoftAchievementRead(steps = steps + ", patch refused")
+            ?: return UbisoftAchievementRead(steps = steps + ", patch refused")
         output.write(frame(ProtoWriter().message(2, ProtoWriter().uint(1, version.toLong())).toByteArray()))
         output.flush()
         steps = "patch " + version
@@ -69,9 +86,9 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
             .toByteArray()
         requestId++
         val socketAuthRsp = request(output, input, socketAuth, expectPush = false)
-            ?: return@withContext UbisoftAchievementRead(steps = steps + ", auth no answer")
+            ?: return UbisoftAchievementRead(steps = steps + ", auth no answer")
         if (!authenticated(socketAuthRsp)) {
-            return@withContext UbisoftAchievementRead(steps = steps + ", auth refused")
+            return UbisoftAchievementRead(steps = steps + ", auth refused")
         }
         steps += ", authed"
 
@@ -82,9 +99,9 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
             .toByteArray()
         requestId++
         val openRsp = request(output, input, openReq, expectPush = false)
-            ?: return@withContext UbisoftAchievementRead(steps = steps + ", open no answer")
+            ?: return UbisoftAchievementRead(steps = steps + ", open no answer")
         val connectionId = readConnectionId(openRsp)
-            ?: return@withContext UbisoftAchievementRead(steps = steps + ", open refused")
+            ?: return UbisoftAchievementRead(steps = steps + ", open refused")
         steps += ", connection " + connectionId
 
         // 3. Authenticate that connection with the account ticket.
@@ -94,9 +111,9 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
             .toByteArray()
         requestId++
         val authRsp = request(output, input, authReq, expectPush = true, connectionId = connectionId)
-            ?: return@withContext UbisoftAchievementRead(steps = steps + ", service auth no answer")
+            ?: return UbisoftAchievementRead(steps = steps + ", service auth no answer")
         if (!authenticated(authRsp)) {
-            return@withContext UbisoftAchievementRead(steps = steps + ", service auth refused")
+            return UbisoftAchievementRead(steps = steps + ", service auth refused")
         }
         steps += ", service authed"
 
@@ -157,9 +174,9 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
             val rsp = request(output, input, req, expectPush = true, connectionId = connectionId) ?: break
             counts[productId] = countUnlocked(rsp)
         }
-        UbisoftAchievementRead(counts = counts, steps = steps + ", read " + counts.size)
+        return UbisoftAchievementRead(counts = counts, steps = steps + ", read " + counts.size)
     } catch (throwable: Throwable) {
-        UbisoftAchievementRead(steps = steps + ", error " + (throwable::class.simpleName ?: "unknown"))
+        return UbisoftAchievementRead(steps = steps + ", error " + (throwable::class.simpleName ?: "unknown"))
     } finally {
         runCatching { socket?.close() }
     }
