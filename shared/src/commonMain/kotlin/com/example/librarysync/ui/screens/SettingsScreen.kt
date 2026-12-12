@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -438,6 +439,8 @@ private fun PlatformConnectionCard(
                         Text(
                             text = platform.displayName,
                             style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = if (connection.isConnected) {
@@ -457,17 +460,6 @@ private fun PlatformConnectionCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-
-                // Its own full-width row: inside the header row it squeezed the service name.
-                connection.diagnostics?.takeIf { it.isNotBlank() }?.let { diagnostics ->
-                    Text(
-                        text = diagnostics,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
 
                 if (connection.isSyncing) {
@@ -496,6 +488,18 @@ private fun PlatformConnectionCard(
                         }
                     }
                 }
+            }
+
+            // A sibling of the header row, not a child of it. Inside the row it took the width and
+            // the service name wrapped one character per line, which is what he kept seeing.
+            connection.diagnostics?.takeIf { it.isNotBlank() }?.let { diagnostics ->
+                Text(
+                    text = diagnostics,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             Row(

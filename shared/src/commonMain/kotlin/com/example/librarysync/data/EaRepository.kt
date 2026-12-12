@@ -116,7 +116,7 @@ class EaRepository(
     private suspend fun fetchCovers(slugs: List<String>): Map<String, String> {
         if (slugs.isEmpty()) return emptyMap()
         val found = mutableMapOf<String, String>()
-        for (batch in slugs.take(MAX_COVERS).chunked(4)) {
+        for (batch in slugs.take(MAX_COVERS).chunked(6)) {
             val results = coroutineScope {
                 batch.map { slug ->
                     async { slug to runCatching { fetchCover(slug) }.getOrNull() }
@@ -222,7 +222,7 @@ class EaRepository(
             }
         }
 
-        const val MAX_COVERS = 40
+        const val MAX_COVERS = 60
 
         /** slug -> playtime minutes and last session, from me.recentGames.items. */
         fun parsePlaytime(body: String): Map<String, EaPlaytime> {
