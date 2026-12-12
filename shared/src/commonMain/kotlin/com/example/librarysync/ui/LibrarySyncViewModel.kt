@@ -6,6 +6,9 @@ import com.example.librarysync.data.PersistedAppState
 import com.example.librarysync.data.SessionStorage
 import com.example.librarysync.data.SteamRepository
 import com.example.librarysync.data.EaRepository
+import com.example.librarysync.data.UbisoftRepository
+import com.example.librarysync.data.UbisoftSessionExpiredException
+import com.example.librarysync.data.UbisoftSignInResult
 import com.example.librarysync.data.EaSessionExpiredException
 import com.example.librarysync.data.GogRepository
 import com.example.librarysync.data.GogSessionExpiredException
@@ -19,6 +22,7 @@ import com.example.librarysync.domain.model.PlatformConnection
 import com.example.librarysync.domain.model.SteamLoginResult
 import com.example.librarysync.domain.model.SteamSession
 import com.example.librarysync.domain.model.EaSession
+import com.example.librarysync.domain.model.UbisoftSession
 import com.example.librarysync.domain.model.GogSession
 import com.example.librarysync.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +41,7 @@ data class LibraryUiState(
     val steamSession: SteamSession? = null,
     val gogSession: GogSession? = null,
     val eaSession: EaSession? = null,
+    val ubisoftSession: UbisoftSession? = null,
     val selectedPlatforms: Set<GamePlatform> = emptySet(),
     val sortOption: GameSortOption = GameSortOption.RECENTLY_PLAYED,
     val viewMode: LibraryViewMode = LibraryViewMode.CARDS,
@@ -47,6 +52,9 @@ data class LibraryUiState(
     val showSteamLoginDialog: Boolean = false,
     val showGogLoginDialog: Boolean = false,
     val showEaLoginDialog: Boolean = false,
+    val showUbisoftLoginDialog: Boolean = false,
+    val ubisoftTwoFactorPending: Boolean = false,
+    val ubisoftTwoFactorHint: String? = null,
     val errorMessage: String? = null,
     val platformGameCounts: Map<GamePlatform, Int> = emptyMap(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -67,6 +75,7 @@ class LibrarySyncViewModel(
     val steamRepository: SteamRepository = SteamRepository(),
     val gogRepository: GogRepository = GogRepository(),
     val eaRepository: EaRepository = EaRepository(),
+    val ubisoftRepository: UbisoftRepository = UbisoftRepository(),
     private val sessionStorage: SessionStorage = createPlatformSessionStorage(),
 ) : ViewModel() {
 
@@ -91,6 +100,13 @@ class LibrarySyncViewModel(
     private val showEaLoginDialogFlow = MutableStateFlow(false)
     private val isSyncingEaFlow = MutableStateFlow(false)
     private val eaDiagnosticsFlow = MutableStateFlow<String?>(null)
+    private val ubisoftSessionFlow = MutableStateFlow(initialPersisted.ubisoftSession)
+    private val showUbisoftLoginDialogFlow = MutableStateFlow(false)
+    private val ubisoftTwoFactorPendingFlow = MutableStateFlow(false)
+    private val ubisoftTwoFactorHintFlow = MutableStateFlow<String?>(null)
+    private var pendingUbisoftTwoFactorTicket: String? = null
+    private val isSyncingUbisoftFlow = MutableStateFlow(false)
+    private val ubisoftDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val errorMessageFlow = MutableStateFlow<String?>(null)
     private val themeModeFlow = MutableStateFlow(initialPersisted.themeMode)
     private val dynamicColorFlow = MutableStateFlow(initialPersisted.dynamicColor)
@@ -134,6 +150,12 @@ class LibrarySyncViewModel(
         showEaLoginDialogFlow,
         isSyncingEaFlow,
         eaDiagnosticsFlow,
+        ubisoftSessionFlow,
+        showUbisoftLoginDialogFlow,
+        isSyncingUbisoftFlow,
+        ubisoftDiagnosticsFlow,
+        ubisoftTwoFactorPendingFlow,
+        ubisoftTwoFactorHintFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val games = values[0] as List<Game>
@@ -152,6 +174,12 @@ class LibrarySyncViewModel(
         val showEaLogin = values[13] as Boolean
         val isSyncingEa = values[14] as Boolean
         val eaDiagnostics = values[15] as String?
+        val ubisoftSession = values[16] as UbisoftSession?
+        val showUbisoftLogin = values[17] as Boolean
+        val isSyncingUbisoft = values[18] as Boolean
+        val ubisoftDiagnostics = values[19] as String?
+        val ubisoftTwoFactorPending = values[20] as Boolean
+        val ubisoftTwoFactorHint = values[21] as String?
 
         buildUiState(
             games = games,
@@ -166,9 +194,15 @@ class LibrarySyncViewModel(
             showGogLogin = showGogLogin,
             gogDiagnostics = gogDiagnostics,
             eaSession = eaSession,
+            ubisoftSession = ubisoftSession,
             showEaLogin = showEaLogin,
             isSyncingEa = isSyncingEa,
             eaDiagnostics = eaDiagnostics,
+            showUbisoftLogin = showUbisoftLogin,
+            isSyncingUbisoft = isSyncingUbisoft,
+            ubisoftDiagnostics = ubisoftDiagnostics,
+            ubisoftTwoFactorPending = ubisoftTwoFactorPending,
+            ubisoftTwoFactorHint = ubisoftTwoFactorHint,
             errorMessage = errorMessage,
         )
     }.stateIn(
@@ -223,6 +257,12 @@ class LibrarySyncViewModel(
         showEaLogin: Boolean = false,
         isSyncingEa: Boolean = false,
         eaDiagnostics: String? = null,
+        ubisoftSession: UbisoftSession? = null,
+        showUbisoftLogin: Boolean = false,
+        isSyncingUbisoft: Boolean = false,
+        ubisoftDiagnostics: String? = null,
+        ubisoftTwoFactorPending: Boolean = false,
+        ubisoftTwoFactorHint: String? = null,
         errorMessage: String?,
     ): LibraryUiState {
         val connections = GamePlatform.supported.map { platform ->
@@ -254,6 +294,15 @@ class LibrarySyncViewModel(
                     accountId = eaSession?.pid,
                     lastSyncedLabel = eaSession?.lastSyncedLabel,
                     isSyncing = isSyncingEa,
+                )
+                GamePlatform.UBISOFT -> PlatformConnection(
+                    platform = platform,
+                    diagnostics = ubisoftDiagnostics,
+                    isConnected = ubisoftSession != null,
+                    accountHandle = ubisoftSession?.nameOnPlatform,
+                    accountId = ubisoftSession?.profileId,
+                    lastSyncedLabel = ubisoftSession?.lastSyncedLabel,
+                    isSyncing = isSyncingUbisoft,
                 )
                 else -> PlatformConnection(platform = platform, isConnected = false)
             }
@@ -316,6 +365,9 @@ class LibrarySyncViewModel(
             showSteamLoginDialog = showSteamLogin,
             showGogLoginDialog = showGogLogin,
             showEaLoginDialog = showEaLogin,
+            showUbisoftLoginDialog = showUbisoftLogin,
+            ubisoftTwoFactorPending = ubisoftTwoFactorPending,
+            ubisoftTwoFactorHint = ubisoftTwoFactorHint,
             errorMessage = errorMessage,
             platformGameCounts = platformCounts,
             themeMode = prefs.themeMode,
@@ -329,6 +381,7 @@ class LibrarySyncViewModel(
                 steamSession = steamSessionFlow.value,
                 gogSession = gogSessionFlow.value,
                 eaSession = eaSessionFlow.value,
+                ubisoftSession = ubisoftSessionFlow.value,
                 games = gamesFlow.value,
                 themeMode = themeModeFlow.value,
                 dynamicColor = dynamicColorFlow.value,
@@ -467,6 +520,84 @@ class LibrarySyncViewModel(
         }
     }
 
+    fun openUbisoftLogin() {
+        errorMessageFlow.value = null
+        showUbisoftLoginDialogFlow.value = true
+    }
+
+    fun dismissUbisoftLogin() {
+        showUbisoftLoginDialogFlow.value = false
+        ubisoftTwoFactorPendingFlow.value = false
+        ubisoftTwoFactorHintFlow.value = null
+        pendingUbisoftTwoFactorTicket = null
+    }
+
+    /**
+     * Ubisoft hands back a session ticket rather than an access token, so the credentials go to
+     * Ubisoft once from the sign-in sheet and only the ticket is stored.
+     */
+    fun completeUbisoftLogin(email: String, password: String) {
+        if (isSyncingUbisoftFlow.value) return
+        viewModelScope.launch {
+            isSyncingUbisoftFlow.value = true
+            errorMessageFlow.value = null
+            ubisoftRepository.signIn(email, password).fold(
+                onSuccess = { result ->
+                    when (result) {
+                        is UbisoftSignInResult.TwoFactorRequired -> {
+                            // The account has two-step verification on: hold the 2FA ticket and
+                            // ask for the code instead of failing the sign-in.
+                            pendingUbisoftTwoFactorTicket = result.twoFactorTicket
+                            ubisoftTwoFactorPendingFlow.value = true
+                            ubisoftTwoFactorHintFlow.value = result.preference
+                            errorMessageFlow.value = null
+                            isSyncingUbisoftFlow.value = false
+                        }
+                        is UbisoftSignInResult.Success -> {
+                            showUbisoftLoginDialogFlow.value = false
+                            ubisoftTwoFactorPendingFlow.value = false
+                            ubisoftTwoFactorHintFlow.value = null
+                            pendingUbisoftTwoFactorTicket = null
+                            val stamped = result.session.copy(lastSyncedLabel = "Never")
+                            ubisoftSessionFlow.value = stamped
+                            persistCurrentState()
+                            performUbisoftSync(stamped)
+                        }
+                    }
+                },
+                onFailure = { throwable ->
+                    errorMessageFlow.value = throwable.message ?: "Ubisoft sign-in failed."
+                    isSyncingUbisoftFlow.value = false
+                },
+            )
+        }
+    }
+
+    fun completeUbisoftTwoFactor(code: String) {
+        val ticket = pendingUbisoftTwoFactorTicket ?: return
+        if (isSyncingUbisoftFlow.value) return
+        viewModelScope.launch {
+            isSyncingUbisoftFlow.value = true
+            errorMessageFlow.value = null
+            ubisoftRepository.completeTwoFactor(ticket, code).fold(
+                onSuccess = { session ->
+                    showUbisoftLoginDialogFlow.value = false
+                    ubisoftTwoFactorPendingFlow.value = false
+                    ubisoftTwoFactorHintFlow.value = null
+                    pendingUbisoftTwoFactorTicket = null
+                    val stamped = session.copy(lastSyncedLabel = "Never")
+                    ubisoftSessionFlow.value = stamped
+                    persistCurrentState()
+                    performUbisoftSync(stamped)
+                },
+                onFailure = { throwable ->
+                    errorMessageFlow.value = throwable.message ?: "That code did not work."
+                    isSyncingUbisoftFlow.value = false
+                },
+            )
+        }
+    }
+
     fun openGogLogin() {
         errorMessageFlow.value = null
         showGogLoginDialogFlow.value = true
@@ -563,6 +694,18 @@ class LibrarySyncViewModel(
                 errorMessageFlow.value = null
                 performEaSync(session)
             }
+        } else if (platform == GamePlatform.UBISOFT) {
+            val session = ubisoftSessionFlow.value
+            if (isSyncingUbisoftFlow.value) return
+            if (session == null) {
+                openUbisoftLogin()
+                return
+            }
+            viewModelScope.launch {
+                isSyncingUbisoftFlow.value = true
+                errorMessageFlow.value = null
+                performUbisoftSync(session)
+            }
         } else if (platform == GamePlatform.GOG) {
             val session = gogSessionFlow.value
             if (isSyncingGogFlow.value) return
@@ -602,6 +745,30 @@ class LibrarySyncViewModel(
         isSyncingEaFlow.value = false
     }
 
+    private suspend fun performUbisoftSync(session: UbisoftSession) {
+        val existingFavorites = gamesFlow.value.filter { it.isFavorite }.map { it.id }.toSet()
+        ubisoftRepository.syncLibrary(session = session, existingFavorites = existingFavorites).fold(
+            onSuccess = { ubiGames ->
+                gamesFlow.update { current ->
+                    current.filterNot { GamePlatform.UBISOFT in it.platforms } + ubiGames
+                }
+                ubisoftSessionFlow.value = session.copy(lastSyncedLabel = "Just now")
+                ubisoftDiagnosticsFlow.value = ubisoftRepository.lastSyncDiagnostics
+                persistCurrentState()
+            },
+            onFailure = { error ->
+                if (error is UbisoftSessionExpiredException) {
+                    gamesFlow.update { current -> current.filterNot { GamePlatform.UBISOFT in it.platforms } }
+                    ubisoftSessionFlow.value = null
+                    persistCurrentState()
+                }
+                ubisoftDiagnosticsFlow.value = ubisoftRepository.lastSyncDiagnostics
+                errorMessageFlow.value = "Failed to sync Ubisoft: " + (error.message ?: "unknown error")
+            },
+        )
+        isSyncingUbisoftFlow.value = false
+    }
+
     fun syncAllConnected() {
         val steam = steamSessionFlow.value
         val gog = gogSessionFlow.value
@@ -609,6 +776,7 @@ class LibrarySyncViewModel(
         if (steam != null) syncPlatform(GamePlatform.STEAM)
         if (gog != null) syncPlatform(GamePlatform.GOG)
         if (eaSessionFlow.value != null) syncPlatform(GamePlatform.EA)
+        if (ubisoftSessionFlow.value != null) syncPlatform(GamePlatform.UBISOFT)
     }
 
     private suspend fun performSteamSync(session: SteamSession) {
@@ -666,6 +834,11 @@ class LibrarySyncViewModel(
                 eaSessionFlow.value = null
                 eaDiagnosticsFlow.value = null
                 gamesFlow.update { current -> current.filterNot { GamePlatform.EA in it.platforms } }
+            }
+            GamePlatform.UBISOFT -> {
+                ubisoftSessionFlow.value = null
+                ubisoftDiagnosticsFlow.value = null
+                gamesFlow.update { current -> current.filterNot { GamePlatform.UBISOFT in it.platforms } }
             }
             GamePlatform.GOG -> {
                 // Clearing the session alone would leave the old rows on screen and the card

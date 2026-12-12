@@ -38,7 +38,7 @@ enum class GamePlatform(
         id = "ubisoft",
         displayName = "Ubisoft Connect",
         shortName = "Ubisoft",
-        isSupported = false,
+        isSupported = true,
     );
 
     companion object {
@@ -149,6 +149,18 @@ data class EaSession(
     val personaId: String,
     val eaId: String,
     val accessToken: String,
+    val lastSyncedLabel: String? = null,
+)
+
+@Serializable
+data class UbisoftSession(
+    val userId: String,
+    val profileId: String,
+    val nameOnPlatform: String,
+    val ticket: String,
+    val sessionId: String = "",
+    val rememberMeTicket: String? = null,
+    val avatarUrl: String? = null,
     val lastSyncedLabel: String? = null,
 )
 

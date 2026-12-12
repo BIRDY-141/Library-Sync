@@ -22,6 +22,7 @@ import com.example.librarysync.domain.model.AppDestination
 import com.example.librarysync.ui.LibrarySyncViewModel
 import com.example.librarysync.ui.components.GameDetailBottomSheet
 import com.example.librarysync.ui.components.EaLoginDialog
+import com.example.librarysync.ui.components.UbisoftLoginDialog
 import com.example.librarysync.ui.components.GogLoginDialog
 import com.example.librarysync.ui.components.SteamLoginDialog
 import com.example.librarysync.ui.screens.LibraryScreen
@@ -109,6 +110,7 @@ fun App() {
                                 onOpenSteamLogin = viewModel::openSteamLogin,
                                 onOpenGogLogin = viewModel::openGogLogin,
                                 onOpenEaLogin = viewModel::openEaLogin,
+                                onOpenUbisoftLogin = viewModel::openUbisoftLogin,
                                 onUpdateSteamApiKey = viewModel::updateSteamApiKey,
                                 onSyncPlatform = viewModel::syncPlatform,
                                 onSyncAll = viewModel::syncAllConnected,
@@ -132,6 +134,16 @@ fun App() {
                         onDismiss = viewModel::dismissEaLogin,
                         onEaSignedIn = viewModel::completeEaLogin,
                         onError = viewModel::reportSteamLoginError,
+                    )
+                }
+
+                if (state.showUbisoftLoginDialog) {
+                    UbisoftLoginDialog(
+                        twoFactorPending = state.ubisoftTwoFactorPending,
+                        twoFactorHint = state.ubisoftTwoFactorHint,
+                        onDismiss = viewModel::dismissUbisoftLogin,
+                        onSubmit = viewModel::completeUbisoftLogin,
+                        onSubmitCode = viewModel::completeUbisoftTwoFactor,
                     )
                 }
 
