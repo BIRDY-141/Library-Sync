@@ -92,6 +92,10 @@ data class GogAccount(
  * What GOG gives us here: the owned products with title, cover, store url, category and platform
  * support. Playtime, last played and achievements are not in these responses.
  */
+private const val USER_AGENT_STRING =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/131.0.0.0 Mobile Safari/537.36"
+
 class GogRepository(
     private val client: HttpClient = createPlatformHttpClient(),
 ) {
@@ -119,20 +123,47 @@ class GogRepository(
      * answers "User #1 not found" for an unknown id, so the route exists). This asks it with the
      * session we already have and reads whatever avatar the user record carries.
      */
-    suspend fun fetchAvatar(cookies: String, userId: String): String? = runCatching {
-        if (cookies.isBlank() || userId.isBlank()) return@runCatching null
-        val response = client.get("https://users.gog.com/users/" + userId) {
-            header("Cookie", cookies)
-            header("Accept", "application/json")
-            header(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
-                    "Chrome/131.0.0.0 Mobile Safari/537.36",
-            )
+    data class AvatarLookup(val url: String?, val note: String)
+
+    /**
+     * GOG does not put the avatar in the account payload, so each surface its own clients use is
+     * tried in turn and every answer is reported. The note is what the card shows behind its tap,
+     * so "no avatar" is a finding with evidence rather than a shrug.
+     */
+    suspend fun fetchAvatar(cookies: String, userId: String): AvatarLookup {
+        if (cookies.isBlank()) return AvatarLookup(null, "no GOG session to ask with")
+        val candidates = buildList {
+            add("https://menu.gog.com/v1/account/basic")
+            if (userId.isNotBlank()) add("https://api.gog.com/v2/users/" + userId)
+            add("https://api.gog.com/v2/users/me")
+            if (userId.isNotBlank()) add("https://users.gog.com/users/" + userId)
+            add("https://www.gog.com/userData.json")
         }
-        if (response.status.value !in 200..299) return@runCatching null
-        parseAvatarUrl(response.bodyAsText())
-    }.getOrNull()
+        val notes = mutableListOf<String>()
+        for (url in candidates) {
+            val host = url.substringAfter("//").substringBefore('/')
+            val response = runCatching {
+                client.get(url) {
+                    header("Cookie", cookies)
+                    header("Accept", "application/json")
+                    header("User-Agent", USER_AGENT_STRING)
+                }
+            }.getOrNull()
+            if (response == null) {
+                notes += host + " no answer"
+                continue
+            }
+            val status = response.status.value
+            if (status !in 200..299) {
+                notes += host + " HTTP " + status
+                continue
+            }
+            val found = parseAvatarUrl(response.bodyAsText())
+            if (found != null) return AvatarLookup(found, host + " gave an avatar")
+            notes += host + " HTTP " + status + " without an avatar"
+        }
+        return AvatarLookup(null, notes.joinToString(", "))
+    }
 
     suspend fun syncGogLibrary(
         session: GogSession,
@@ -241,7 +272,7 @@ class GogRepository(
         fun parseAvatarUrl(body: String): String? {
             if (body.isBlank()) return null
             val direct = Regex("https://[^\"']*images\\.gog-statics\\.com[^\"']*").find(body)?.value
-            if (direct != null && direct.contains("_av")) return direct
+            if (direct != null && (direct.contains("_av") || direct.contains("avatar"))) return direct
             val hash = Regex("\"avatar\"\\s*:\\s*\"([0-9a-fA-F]{16,})\"").find(body)
                 ?.groupValues?.getOrNull(1)
                 ?: Regex("\"avatar\"\\s*:\\s*\\{[^}]*\"([0-9a-fA-F]{16,})\"").find(body)

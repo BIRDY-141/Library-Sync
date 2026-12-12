@@ -6,6 +6,7 @@ import com.example.librarysync.data.PersistedAppState
 import com.example.librarysync.data.SessionStorage
 import com.example.librarysync.data.SteamRepository
 import com.example.librarysync.data.EaRepository
+import com.example.librarysync.data.SteamArtLookup
 import com.example.librarysync.data.EaSessionExpiredException
 import com.example.librarysync.data.EaTokenProbe
 import com.example.librarysync.data.UbisoftRepository
@@ -82,6 +83,7 @@ class LibrarySyncViewModel(
     val gogRepository: GogRepository = GogRepository(),
     val ubisoftRepository: UbisoftRepository = UbisoftRepository(),
     val eaRepository: EaRepository = EaRepository(),
+    val steamArtLookup: SteamArtLookup = SteamArtLookup(),
     val gogPasswordLogin: com.example.librarysync.data.GogPasswordLogin =
         com.example.librarysync.data.GogPasswordLogin(),
     private val sessionStorage: SessionStorage = createPlatformSessionStorage(),
@@ -508,9 +510,28 @@ class LibrarySyncViewModel(
                             }
                             persistCurrentState()
                         }
+                        // Steam's public store search by title, for whatever EA would not name.
+                        // A hit is only taken when the returned name is close to ours.
+                        val eaWithoutArt = gamesFlow.value
+                            .filter { GamePlatform.EA in it.platforms }
+                            .filter { it.id !in bulkArt && it.coverUrl.isNullOrBlank() }
+                        val byTitle = mutableMapOf<String, String>()
+                        for (game in eaWithoutArt) {
+                            steamArtLookup.artFor(game.title)?.let { url -> byTitle[game.id] = url }
+                        }
+                        if (byTitle.isNotEmpty()) {
+                            gamesFlow.update { current ->
+                                current.map { game ->
+                                    byTitle[game.id]?.let { url -> game.copy(coverUrl = url) } ?: game
+                                }
+                            }
+                            persistCurrentState()
+                        }
+                        eaDiagnosticsFlow.value = (eaDiagnosticsFlow.value ?: "") +
+                            "; art by title: " + byTitle.size + " of " + eaWithoutArt.size
                         val covers = eaRepository.coversFor(
                             gamesFlow.value.filter { GamePlatform.EA in it.platforms }
-                                .filter { it.id !in bulkArt },
+                                .filter { it.id !in bulkArt && it.id !in byTitle },
                         )
                         if (covers.isNotEmpty()) {
                             gamesFlow.update { current ->
@@ -553,10 +574,10 @@ class LibrarySyncViewModel(
                 }.getOrNull()
                 gogSessionFlow.value = session.copy(
                     lastSyncedLabel = "Just now",
-                    avatarUrl = avatar ?: session.avatarUrl,
+                    avatarUrl = avatar?.url ?: session.avatarUrl,
                 )
                 gogDiagnosticsFlow.value = (gogRepository.lastSyncDiagnostics ?: "") +
-                    "; avatar: " + (avatar?.let { "found" } ?: "not offered by users.gog.com")
+                    "; avatar: " + (avatar?.note ?: "lookup did not run")
                 persistCurrentState()
             },
             onFailure = { error ->
