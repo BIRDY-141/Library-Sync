@@ -140,6 +140,7 @@ class EaRepository(
      */
     suspend fun findArtField(token: String): ArtProbe {
         artField?.let { return ArtProbe(it, artNote ?: "known from an earlier sync") }
+        val notes = mutableListOf<String>()
         for (typeName in ART_TYPE_CANDIDATES) {
             val response = runCatching {
                 graphql(token, "query{__type(name:\"" + typeName + "\"){fields{name}}}")
@@ -148,7 +149,7 @@ class EaRepository(
             val body = response.bodyAsText()
             val fields = parseTypeFields(body)
             if (fields.isEmpty()) {
-                artNote = extractGraphqlError(body) ?: artNote
+                extractGraphqlError(body)?.let { notes += it }
                 continue
             }
             val pick = fields.firstOrNull { name ->
@@ -160,9 +161,15 @@ class EaRepository(
                 artNote = "art field from " + typeName + ": " + pick
                 return ArtProbe(pick, artNote!!)
             }
-            artNote = typeName + " has no art field; fields: " + fields.take(12).joinToString(",")
+            notes += typeName + " has no art field; fields: " + fields.take(12).joinToString(",")
         }
-        for (candidate in ART_FIELD_CANDIDATES) {
+        // Introspection refused or unhelpful: probe one field at a time, and follow EA's own
+        // "Did you mean" hint when it offers one instead of guessing again.
+        val queue = ART_FIELD_CANDIDATES.toMutableList()
+        val tried = mutableSetOf<String>()
+        while (queue.isNotEmpty()) {
+            val candidate = queue.removeAt(0)
+            if (!tried.add(candidate)) continue
             val response = runCatching { graphql(token, artQuery(candidate)) }.getOrNull() ?: continue
             val body = response.bodyAsText()
             if (response.status.value in 200..299 && !body.contains("\"errors\"")) {
@@ -170,9 +177,17 @@ class EaRepository(
                 artNote = "art field found by probing: " + candidate
                 return ArtProbe(candidate, artNote!!)
             }
-            artNote = extractGraphqlError(body) ?: artNote
+            val error = extractGraphqlError(body)
+            if (error != null) {
+                notes += error
+                for (suggestion in suggestedFields(error)) {
+                    if (suggestion !in tried) queue.add(0, suggestion)
+                }
+            }
         }
-        return ArtProbe(null, artNote ?: "EA did not name an art field")
+        val summary = notes.takeLast(3).joinToString(" | ").ifBlank { "EA did not name an art field" }
+        artNote = summary
+        return ArtProbe(null, summary)
     }
 
     /** One call for the whole library: slug -> art URL, using whatever field the probe found. */
@@ -382,15 +397,40 @@ class EaRepository(
             }
         }
 
-        /** EA's own words when a query fails, so the card can show them verbatim. */
+        /**
+         * EA's own words when a query fails, kept whole: message, location and extension code for
+         * every error. A GraphQL validation error names the field and often suggests the right one
+         * ("Did you mean ...?"), and that suggestion is the whole point of asking.
+         */
         fun extractGraphqlError(body: String): String? {
             val root = runCatching {
                 Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
             }.getOrNull() ?: return null
             val errors = root["errors"] as? JsonArray ?: return null
-            val first = errors.firstOrNull() as? JsonObject ?: return null
-            val message = first["message"]?.jsonPrimitive?.contentOrNull ?: return null
-            return "EA said: " + message.take(160)
+            val parts = errors.mapNotNull { element ->
+                val error = element as? JsonObject ?: return@mapNotNull null
+                val message = error["message"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val location = (error["locations"] as? JsonArray)?.firstOrNull() as? JsonObject
+                val line = location?.string("line")
+                val column = location?.string("column")
+                val code = (error["extensions"] as? JsonObject)?.string("code")
+                buildString {
+                    append(message)
+                    if (!line.isNullOrBlank() && !column.isNullOrBlank()) {
+                        append(" (line ").append(line).append(", column ").append(column).append(")")
+                    }
+                    if (!code.isNullOrBlank()) append(" [").append(code).append("]")
+                }
+            }
+            if (parts.isEmpty()) return null
+            return "EA said: " + parts.joinToString("; ").take(400)
+        }
+
+        /** Field names GraphQL suggests in a "Did you mean ...?" hint. */
+        fun suggestedFields(error: String): List<String> {
+            val hint = error.substringAfter("Did you mean", "")
+            if (hint.isBlank()) return emptyList()
+            return Regex("\"([A-Za-z0-9_]+)\"").findAll(hint).map { it.groupValues[1] }.toList()
         }
 
         /** slug -> art URL out of the art query, whatever shape the field came back in. */

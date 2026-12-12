@@ -85,3 +85,58 @@ class EaAvatarTest {
         kotlin.test.assertNull(player?.avatarUrl)
     }
 }
+
+/** EA's validation error names the field and suggests the right one; that hint is the answer. */
+class EaGraphqlErrorTest {
+
+    @Test
+    fun theWholeErrorIsKeptNotJustTheTopLine() {
+        val body = """
+            {"errors":[{"message":"Graphql validation error","locations":[{"line":1,"column":7}],
+              "extensions":{"code":"VALIDATION_ERROR"}},
+              {"message":"Cannot query field \"image\" on type \"GameProduct\". Did you mean \"tileImage\"?",
+              "locations":[{"line":1,"column":120}],"extensions":{"code":"GRAPHQL_VALIDATION_FAILED"}}]}
+        """.trimIndent()
+        val text = EaRepository.extractGraphqlError(body)
+        kotlin.test.assertNotNull(text)
+        assertTrue(text!!.contains("Graphql validation error"))
+        assertTrue(text.contains("(line 1, column 7)"))
+        assertTrue(text.contains("[VALIDATION_ERROR]"))
+        assertTrue(text.contains("Did you mean"))
+    }
+
+    @Test
+    fun theSuggestedFieldIsPulledOut() {
+        val error = "EA said: Cannot query field \"image\" on type \"GameProduct\". Did you mean \"tileImage\" or \"heroImage\"?"
+        assertEquals(listOf("tileImage", "heroImage"), EaRepository.suggestedFields(error))
+        assertTrue(EaRepository.suggestedFields("no hint here").isEmpty())
+    }
+}
+
+/** GOG keeps its avatar out of the account payload; the user record is where it lives. */
+class GogAvatarTest {
+
+    @Test
+    fun aHashBecomesTheStorefrontsBigAvatarUrl() {
+        val body = """{"username":"BIRDY_141","avatar":"d17a31aaf2c6890e90d0a278ee13317d780f938959087769c8a37e397d65eaf2"}"""
+        assertEquals(
+            "https://images.gog-statics.com/d17a31aaf2c6890e90d0a278ee13317d780f938959087769c8a37e397d65eaf2_av_big.jpg",
+            com.example.librarysync.data.GogRepository.parseAvatarUrl(body),
+        )
+    }
+
+    @Test
+    fun aFullUrlIsUsedAsItComes() {
+        val body = """{"avatar":"https://images.gog-statics.com/abc_av_big.jpg"}"""
+        assertEquals(
+            "https://images.gog-statics.com/abc_av_big.jpg",
+            com.example.librarysync.data.GogRepository.parseAvatarUrl(body),
+        )
+    }
+
+    @Test
+    fun noAvatarMeansNoUrl() {
+        kotlin.test.assertNull(com.example.librarysync.data.GogRepository.parseAvatarUrl("{}"))
+        kotlin.test.assertNull(com.example.librarysync.data.GogRepository.parseAvatarUrl(""))
+    }
+}

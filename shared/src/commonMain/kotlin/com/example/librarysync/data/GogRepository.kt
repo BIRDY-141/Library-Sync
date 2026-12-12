@@ -114,6 +114,26 @@ class GogRepository(
         GogAccount(userId = parsed.userId, username = parsed.username.ifBlank { "GOG user" })
     }
 
+    /**
+     * GOG's avatar is not in the account payload, but users.gog.com/users/<id> is a real route (it
+     * answers "User #1 not found" for an unknown id, so the route exists). This asks it with the
+     * session we already have and reads whatever avatar the user record carries.
+     */
+    suspend fun fetchAvatar(cookies: String, userId: String): String? = runCatching {
+        if (cookies.isBlank() || userId.isBlank()) return@runCatching null
+        val response = client.get("https://users.gog.com/users/" + userId) {
+            header("Cookie", cookies)
+            header("Accept", "application/json")
+            header(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                    "Chrome/131.0.0.0 Mobile Safari/537.36",
+            )
+        }
+        if (response.status.value !in 200..299) return@runCatching null
+        parseAvatarUrl(response.bodyAsText())
+    }.getOrNull()
+
     suspend fun syncGogLibrary(
         session: GogSession,
         existingFavorites: Set<String>,
@@ -214,6 +234,24 @@ class GogRepository(
          * https://images.gog-statics.com/<hash>_product_card_v2_mobile_slider_639.jpg
          * (verified: HTTP 200, image/jpeg). So pull the hash out and rebuild it.
          */
+        /**
+         * The user record carries an avatar as a hash, an object or a URL. A hash becomes the
+         * image service URL the storefront itself uses for big avatars.
+         */
+        fun parseAvatarUrl(body: String): String? {
+            if (body.isBlank()) return null
+            val direct = Regex("https://[^\"']*images\\.gog-statics\\.com[^\"']*").find(body)?.value
+            if (direct != null && direct.contains("_av")) return direct
+            val hash = Regex("\"avatar\"\\s*:\\s*\"([0-9a-fA-F]{16,})\"").find(body)
+                ?.groupValues?.getOrNull(1)
+                ?: Regex("\"avatar\"\\s*:\\s*\\{[^}]*\"([0-9a-fA-F]{16,})\"").find(body)
+                    ?.groupValues?.getOrNull(1)
+            if (hash != null) return "https://images.gog-statics.com/" + hash + "_av_big.jpg"
+            val url = Regex("\"avatar\"\\s*:\\s*\"([^\"]+)\"").find(body)
+                ?.groupValues?.getOrNull(1)
+            return url?.takeIf { it.startsWith("https://") }
+        }
+
         fun coverUrlFor(image: String): String? {
             val trimmed = image.trim()
             if (trimmed.isEmpty()) return null

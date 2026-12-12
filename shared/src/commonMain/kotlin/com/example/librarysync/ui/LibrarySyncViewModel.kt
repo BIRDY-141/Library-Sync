@@ -548,8 +548,15 @@ class LibrarySyncViewModel(
                     val otherGames = current.filterNot { GamePlatform.GOG in it.platforms }
                     otherGames + gogGames
                 }
-                gogSessionFlow.value = session.copy(lastSyncedLabel = "Just now")
-                gogDiagnosticsFlow.value = gogRepository.lastSyncDiagnostics
+                val avatar = runCatching {
+                    gogRepository.fetchAvatar(session.cookies.orEmpty(), session.accountId)
+                }.getOrNull()
+                gogSessionFlow.value = session.copy(
+                    lastSyncedLabel = "Just now",
+                    avatarUrl = avatar ?: session.avatarUrl,
+                )
+                gogDiagnosticsFlow.value = (gogRepository.lastSyncDiagnostics ?: "") +
+                    "; avatar: " + (avatar?.let { "found" } ?: "not offered by users.gog.com")
                 persistCurrentState()
             },
             onFailure = { error ->
