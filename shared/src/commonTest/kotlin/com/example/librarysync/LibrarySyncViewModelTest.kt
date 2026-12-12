@@ -356,28 +356,6 @@ class LibrarySyncViewModelTest {
     }
 
     @Test
-    fun eaDoneFailureClosesTheEaDialog() = runTest(testDispatcher) {
-        val vm = LibrarySyncViewModel(
-            steamRepository = createMockSteamRepository(),
-            sessionStorage = InMemorySessionStorage(),
-        )
-        val collectJob = launch { vm.uiState.collect {} }
-        advanceUntilIdle()
-
-        vm.openEaLogin()
-        advanceUntilIdle()
-        assertTrue(vm.uiState.value.showEaLoginDialog)
-
-        vm.reportEaLoginError("EA has no signed-in session on this page yet.")
-        advanceUntilIdle()
-
-        assertFalse(vm.uiState.value.showEaLoginDialog)
-        assertEquals("EA has no signed-in session on this page yet.", vm.uiState.value.errorMessage)
-
-        collectJob.cancel()
-    }
-
-    @Test
     fun steamOpenIdLoginVerifiesSyncsAndSortsLibrary() = runTest(testDispatcher) {
         val storage = InMemorySessionStorage()
         val vm = LibrarySyncViewModel(

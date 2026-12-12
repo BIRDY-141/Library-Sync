@@ -84,7 +84,6 @@ fun SettingsScreen(
     onSetCompactMode: (Boolean) -> Unit,
     onOpenSteamLogin: () -> Unit,
     onOpenGogLogin: () -> Unit,
-    onOpenEaLogin: () -> Unit,
     onOpenUbisoftLogin: () -> Unit,
     onUpdateSteamApiKey: (String) -> Unit,
     onSyncPlatform: (GamePlatform) -> Unit,
@@ -223,7 +222,6 @@ fun SettingsScreen(
                     onConnect = {
                         when (connection.platform) {
                             GamePlatform.GOG -> onOpenGogLogin()
-                            GamePlatform.EA -> onOpenEaLogin()
                             GamePlatform.UBISOFT -> onOpenUbisoftLogin()
                             else -> onOpenSteamLogin()
                         }
@@ -440,8 +438,6 @@ private fun PlatformConnectionCard(
                                 "Sign in via Steam OpenID 2.0"
                             } else if (platform == GamePlatform.GOG) {
                                 "Sign in with your GOG account"
-                            } else if (platform == GamePlatform.EA) {
-                                "Sign in with your EA account"
                             } else if (platform == GamePlatform.UBISOFT) {
                                 "Sign in with your Ubisoft account"
                             } else {
@@ -545,7 +541,6 @@ private fun PlatformConnectionCard(
                     // connection.
                     val canSignIn = platform == GamePlatform.STEAM ||
                         platform == GamePlatform.GOG ||
-                        platform == GamePlatform.EA ||
                         platform == GamePlatform.UBISOFT
                     Button(
                         onClick = onConnect,
@@ -562,7 +557,6 @@ private fun PlatformConnectionCard(
                             when (platform) {
                                 GamePlatform.STEAM -> "Sign in with Steam"
                                 GamePlatform.GOG -> "Sign in with GOG"
-                                GamePlatform.EA -> "Sign in with EA"
                                 GamePlatform.UBISOFT -> "Sign in with Ubisoft"
                                 else -> "Coming soon"
                             },

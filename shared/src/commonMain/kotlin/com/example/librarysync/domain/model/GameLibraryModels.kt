@@ -148,15 +148,6 @@ data class GogSession(
 )
 
 @Serializable
-data class EaSession(
-    val pid: String,
-    val personaId: String,
-    val eaId: String,
-    val accessToken: String,
-    val lastSyncedLabel: String? = null,
-)
-
-@Serializable
 data class UbisoftSession(
     val userId: String,
     val profileId: String,

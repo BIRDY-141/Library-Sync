@@ -5,11 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.librarysync.data.PersistedAppState
 import com.example.librarysync.data.SessionStorage
 import com.example.librarysync.data.SteamRepository
-import com.example.librarysync.data.EaRepository
 import com.example.librarysync.data.UbisoftRepository
 import com.example.librarysync.data.UbisoftSessionExpiredException
 import com.example.librarysync.data.UbisoftSignInResult
-import com.example.librarysync.data.EaSessionExpiredException
 import com.example.librarysync.data.GogRepository
 import com.example.librarysync.data.GogSessionExpiredException
 import com.example.librarysync.data.createPlatformSessionStorage
@@ -21,7 +19,6 @@ import com.example.librarysync.domain.model.LibraryViewMode
 import com.example.librarysync.domain.model.PlatformConnection
 import com.example.librarysync.domain.model.SteamLoginResult
 import com.example.librarysync.domain.model.SteamSession
-import com.example.librarysync.domain.model.EaSession
 import com.example.librarysync.domain.model.UbisoftSession
 import com.example.librarysync.domain.model.GogSession
 import com.example.librarysync.ui.theme.ThemeMode
@@ -40,7 +37,6 @@ data class LibraryUiState(
     val connections: List<PlatformConnection> = emptyList(),
     val steamSession: SteamSession? = null,
     val gogSession: GogSession? = null,
-    val eaSession: EaSession? = null,
     val ubisoftSession: UbisoftSession? = null,
     val selectedPlatforms: Set<GamePlatform> = emptySet(),
     val sortOption: GameSortOption = GameSortOption.RECENTLY_PLAYED,
@@ -52,7 +48,6 @@ data class LibraryUiState(
     val showSteamLoginDialog: Boolean = false,
     val showGogLoginDialog: Boolean = false,
     val showGogWebLoginDialog: Boolean = false,
-    val showEaLoginDialog: Boolean = false,
     val showUbisoftLoginDialog: Boolean = false,
     val ubisoftTwoFactorPending: Boolean = false,
     val ubisoftTwoFactorHint: String? = null,
@@ -75,7 +70,6 @@ private data class UiPreferences(
 class LibrarySyncViewModel(
     val steamRepository: SteamRepository = SteamRepository(),
     val gogRepository: GogRepository = GogRepository(),
-    val eaRepository: EaRepository = EaRepository(),
     val ubisoftRepository: UbisoftRepository = UbisoftRepository(),
     val gogPasswordLogin: com.example.librarysync.data.GogPasswordLogin =
         com.example.librarysync.data.GogPasswordLogin(),
@@ -100,10 +94,6 @@ class LibrarySyncViewModel(
     private val showGogLoginDialogFlow = MutableStateFlow(false)
     private val showGogWebLoginDialogFlow = MutableStateFlow(false)
     private val gogDiagnosticsFlow = MutableStateFlow<String?>(null)
-    private val eaSessionFlow = MutableStateFlow(initialPersisted.eaSession)
-    private val showEaLoginDialogFlow = MutableStateFlow(false)
-    private val isSyncingEaFlow = MutableStateFlow(false)
-    private val eaDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val ubisoftSessionFlow = MutableStateFlow(initialPersisted.ubisoftSession)
     private val showUbisoftLoginDialogFlow = MutableStateFlow(false)
     private val ubisoftTwoFactorPendingFlow = MutableStateFlow(false)
@@ -150,10 +140,6 @@ class LibrarySyncViewModel(
         errorMessageFlow,
         showGogLoginDialogFlow,
         gogDiagnosticsFlow,
-        eaSessionFlow,
-        showEaLoginDialogFlow,
-        isSyncingEaFlow,
-        eaDiagnosticsFlow,
         ubisoftSessionFlow,
         showUbisoftLoginDialogFlow,
         isSyncingUbisoftFlow,
@@ -183,17 +169,13 @@ class LibrarySyncViewModel(
         val errorMessage = values[9] as? String
         val showGogLogin = values[10] as? Boolean ?: false
         val gogDiagnostics = values[11] as? String
-        val eaSession = values[12] as? EaSession
-        val showEaLogin = values[13] as? Boolean ?: false
-        val isSyncingEa = values[14] as? Boolean ?: false
-        val eaDiagnostics = values[15] as? String
-        val ubisoftSession = values[16] as? UbisoftSession
-        val showUbisoftLogin = values[17] as? Boolean ?: false
-        val isSyncingUbisoft = values[18] as? Boolean ?: false
-        val ubisoftDiagnostics = values[19] as? String
-        val ubisoftTwoFactorPending = values[20] as? Boolean ?: false
-        val ubisoftTwoFactorHint = values[21] as? String
-        val showGogWebLogin = values[22] as? Boolean ?: false
+        val ubisoftSession = values[12] as? UbisoftSession
+        val showUbisoftLogin = values[13] as? Boolean ?: false
+        val isSyncingUbisoft = values[14] as? Boolean ?: false
+        val ubisoftDiagnostics = values[15] as? String
+        val ubisoftTwoFactorPending = values[16] as? Boolean ?: false
+        val ubisoftTwoFactorHint = values[17] as? String
+        val showGogWebLogin = values[18] as? Boolean ?: false
 
         buildUiState(
             games = games,
@@ -207,11 +189,7 @@ class LibrarySyncViewModel(
             showSteamLogin = showSteamLogin,
             showGogLogin = showGogLogin,
             gogDiagnostics = gogDiagnostics,
-            eaSession = eaSession,
             ubisoftSession = ubisoftSession,
-            showEaLogin = showEaLogin,
-            isSyncingEa = isSyncingEa,
-            eaDiagnostics = eaDiagnostics,
             showUbisoftLogin = showUbisoftLogin,
             isSyncingUbisoft = isSyncingUbisoft,
             ubisoftDiagnostics = ubisoftDiagnostics,
@@ -227,7 +205,6 @@ class LibrarySyncViewModel(
             games = initialPersisted.games,
             steamSession = initialPersisted.steamSession,
             gogSession = initialPersisted.gogSession,
-            eaSession = initialPersisted.eaSession,
             destination = AppDestination.LIBRARY,
             prefs = UiPreferences(
                 selectedPlatforms = emptySet(),
@@ -268,10 +245,6 @@ class LibrarySyncViewModel(
         showSteamLogin: Boolean,
         showGogLogin: Boolean = false,
         gogDiagnostics: String? = null,
-        eaSession: EaSession? = null,
-        showEaLogin: Boolean = false,
-        isSyncingEa: Boolean = false,
-        eaDiagnostics: String? = null,
         ubisoftSession: UbisoftSession? = null,
         showUbisoftLogin: Boolean = false,
         showGogWebLogin: Boolean = false,
@@ -301,15 +274,6 @@ class LibrarySyncViewModel(
                     avatarUrl = gogSession?.avatarUrl,
                     lastSyncedLabel = gogSession?.lastSyncedLabel,
                     isSyncing = isSyncingGog,
-                )
-                GamePlatform.EA -> PlatformConnection(
-                    platform = platform,
-                    diagnostics = eaDiagnostics,
-                    isConnected = eaSession != null,
-                    accountHandle = eaSession?.eaId,
-                    accountId = eaSession?.pid,
-                    lastSyncedLabel = eaSession?.lastSyncedLabel,
-                    isSyncing = isSyncingEa,
                 )
                 GamePlatform.UBISOFT -> PlatformConnection(
                     platform = platform,
@@ -380,7 +344,6 @@ class LibrarySyncViewModel(
             isSyncingAll = isSyncingSteam || isSyncingGog,
             showSteamLoginDialog = showSteamLogin,
             showGogLoginDialog = showGogLogin,
-            showEaLoginDialog = showEaLogin,
             showUbisoftLoginDialog = showUbisoftLogin,
             showGogWebLoginDialog = showGogWebLogin,
             ubisoftTwoFactorPending = ubisoftTwoFactorPending,
@@ -397,7 +360,6 @@ class LibrarySyncViewModel(
             PersistedAppState(
                 steamSession = steamSessionFlow.value,
                 gogSession = gogSessionFlow.value,
-                eaSession = eaSessionFlow.value,
                 ubisoftSession = ubisoftSessionFlow.value,
                 games = gamesFlow.value,
                 themeMode = themeModeFlow.value,
@@ -510,50 +472,9 @@ class LibrarySyncViewModel(
         errorMessageFlow.value = message
     }
 
-    fun reportEaLoginError(message: String) {
-        showEaLoginDialogFlow.value = false
-        errorMessageFlow.value = message
-    }
-
     fun reportUbisoftLoginError(message: String) {
         showUbisoftLoginDialogFlow.value = false
         errorMessageFlow.value = message
-    }
-
-    fun openEaLogin() {
-        errorMessageFlow.value = null
-        showEaLoginDialogFlow.value = true
-    }
-
-    fun dismissEaLogin() {
-        showEaLoginDialogFlow.value = false
-    }
-
-    fun completeEaLogin(accessToken: String) {
-        showEaLoginDialogFlow.value = false
-        if (isSyncingEaFlow.value) return
-        viewModelScope.launch {
-            isSyncingEaFlow.value = true
-            errorMessageFlow.value = null
-            eaRepository.fetchIdentity(accessToken).fold(
-                onSuccess = { identity ->
-                    val session = EaSession(
-                        pid = identity.pid,
-                        personaId = identity.personaId,
-                        eaId = identity.eaId,
-                        accessToken = accessToken,
-                        lastSyncedLabel = "Never",
-                    )
-                    eaSessionFlow.value = session
-                    persistCurrentState()
-                    performEaSync(session)
-                },
-                onFailure = { throwable ->
-                    errorMessageFlow.value = throwable.message ?: "EA sign-in failed."
-                    isSyncingEaFlow.value = false
-                },
-            )
-        }
     }
 
     fun openUbisoftLogin() {
@@ -629,30 +550,6 @@ class LibrarySyncViewModel(
                 onFailure = { throwable ->
                     errorMessageFlow.value = throwable.message ?: "That code did not work."
                     isSyncingUbisoftFlow.value = false
-                },
-            )
-        }
-    }
-
-    /** EA's PC client login hands back a code; exchange it for the token the rest of EA uses. */
-    fun completeEaCode(code: String, clientId: String, clientSecret: String) {
-        if (isSyncingEaFlow.value) return
-        viewModelScope.launch {
-            isSyncingEaFlow.value = true
-            errorMessageFlow.value = null
-            eaRepository.exchangeCodeForToken(
-                code = code,
-                clientId = clientId,
-                clientSecret = clientSecret,
-                redirectUri = "qrc:///html/login_successful.html",
-            ).fold(
-                onSuccess = { token ->
-                    isSyncingEaFlow.value = false
-                    completeEaLogin(token)
-                },
-                onFailure = { throwable ->
-                    errorMessageFlow.value = throwable.message ?: "EA sign-in failed."
-                    isSyncingEaFlow.value = false
                 },
             )
         }
@@ -794,18 +691,6 @@ class LibrarySyncViewModel(
                 errorMessageFlow.value = null
                 performSteamSync(session)
             }
-        } else if (platform == GamePlatform.EA) {
-            val session = eaSessionFlow.value
-            if (isSyncingEaFlow.value) return
-            if (session == null) {
-                openEaLogin()
-                return
-            }
-            viewModelScope.launch {
-                isSyncingEaFlow.value = true
-                errorMessageFlow.value = null
-                performEaSync(session)
-            }
         } else if (platform == GamePlatform.UBISOFT) {
             val session = ubisoftSessionFlow.value
             if (isSyncingUbisoftFlow.value) return
@@ -831,30 +716,6 @@ class LibrarySyncViewModel(
                 performGogSync(session)
             }
         }
-    }
-
-    private suspend fun performEaSync(session: EaSession) {
-        val existingFavorites = gamesFlow.value.filter { it.isFavorite }.map { it.id }.toSet()
-        eaRepository.syncLibrary(session = session, existingFavorites = existingFavorites).fold(
-            onSuccess = { eaGames ->
-                gamesFlow.update { current ->
-                    current.filterNot { GamePlatform.EA in it.platforms } + eaGames
-                }
-                eaSessionFlow.value = session.copy(lastSyncedLabel = "Just now")
-                eaDiagnosticsFlow.value = eaRepository.lastSyncDiagnostics
-                persistCurrentState()
-            },
-            onFailure = { error ->
-                if (error is EaSessionExpiredException) {
-                    gamesFlow.update { current -> current.filterNot { GamePlatform.EA in it.platforms } }
-                    eaSessionFlow.value = null
-                    persistCurrentState()
-                }
-                eaDiagnosticsFlow.value = eaRepository.lastSyncDiagnostics
-                errorMessageFlow.value = "Failed to sync EA: " + (error.message ?: "unknown error")
-            },
-        )
-        isSyncingEaFlow.value = false
     }
 
     private suspend fun performUbisoftSync(session: UbisoftSession) {
@@ -887,7 +748,6 @@ class LibrarySyncViewModel(
         
         if (steam != null) syncPlatform(GamePlatform.STEAM)
         if (gog != null) syncPlatform(GamePlatform.GOG)
-        if (eaSessionFlow.value != null) syncPlatform(GamePlatform.EA)
         if (ubisoftSessionFlow.value != null) syncPlatform(GamePlatform.UBISOFT)
     }
 
@@ -941,11 +801,6 @@ class LibrarySyncViewModel(
                 steamSessionFlow.value = null
                 gamesFlow.update { current -> current.filterNot { GamePlatform.STEAM in it.platforms } }
                 sessionStorage.clearSteamCookies()
-            }
-            GamePlatform.EA -> {
-                eaSessionFlow.value = null
-                eaDiagnosticsFlow.value = null
-                gamesFlow.update { current -> current.filterNot { GamePlatform.EA in it.platforms } }
             }
             GamePlatform.UBISOFT -> {
                 ubisoftSessionFlow.value = null
