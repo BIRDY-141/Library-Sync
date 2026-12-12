@@ -243,12 +243,18 @@ fun GameDetailBottomSheet(
                                 )
                             }
                             Text(
-                                text = "${game.unlockedAchievementsCount} / ${game.totalAchievementsCount}",
+                                text = if (game.totalAchievementsCount > 0) {
+                                    "${game.unlockedAchievementsCount} / ${game.totalAchievementsCount}"
+                                } else {
+                                    "${game.unlockedAchievementsCount} unlocked"
+                                },
                                 style = MaterialTheme.typography.headlineSmall,
                             )
                             Text(
                                 text = if (game.totalAchievementsCount > 0) {
                                     "${game.achievementPercentInt}% unlocked"
+                                } else if (game.unlockedAchievementsOverride != null) {
+                                    "Count only"
                                 } else {
                                     "None tracked"
                                 },

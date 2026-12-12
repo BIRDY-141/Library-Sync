@@ -55,10 +55,21 @@ fun cardFailureLine(diagnostics: String?): String? {
  * authentication required" without Galaxy's client secret. An empty slot on the card would claim
  * something is missing, so the GOG card does not show the two slots at all.
  */
-private val NO_PLAYTIME_OR_ACHIEVEMENTS = setOf(GamePlatform.GOG, GamePlatform.UBISOFT)
+fun showsPlaytime(game: Game): Boolean = when (game.platforms.firstOrNull()) {
+    // GOG keeps playtime in Galaxy's own database; Ubisoft only when a stat names its unit.
+    GamePlatform.GOG -> false
+    GamePlatform.UBISOFT -> game.playtimeKnown
+    else -> true
+}
 
-fun showsPlaytime(game: Game): Boolean =
-    game.platforms.firstOrNull() !in NO_PLAYTIME_OR_ACHIEVEMENTS
+fun showsAchievements(game: Game): Boolean = game.platforms.firstOrNull() != GamePlatform.GOG
 
-fun showsAchievements(game: Game): Boolean =
-    game.platforms.firstOrNull() !in NO_PLAYTIME_OR_ACHIEVEMENTS
+/**
+ * What a card says about achievements when there is no total to draw a bar from. Ubisoft reports
+ * only how many are unlocked, never how many exist, so its line says exactly that.
+ */
+fun achievementsLine(game: Game): String = when {
+    game.unlockedAchievementsOverride != null -> game.unlockedAchievementsOverride.toString() +
+        if (game.unlockedAchievementsOverride == 1) " achievement unlocked" else " achievements unlocked"
+    else -> noAchievementsLabel(game)
+}

@@ -485,7 +485,7 @@ fun ExpressiveGameCard(
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
-                            text = noAchievementsLabel(game),
+                            text = achievementsLine(game),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         )
@@ -561,6 +561,16 @@ fun CompactGameRow(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                }
+
+                if (showsAchievements(game) && game.totalAchievementsCount == 0 &&
+                    game.unlockedAchievementsOverride != null
+                ) {
+                    Text(
+                        text = achievementsLine(game),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 if (showsAchievements(game) && game.totalAchievementsCount > 0) {

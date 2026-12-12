@@ -132,32 +132,59 @@ class UbisoftRepository(
         val entitlements = fetchEntitlements(session)
         val spaceIds = entitlements.map { it.spaceId }.filter { it.isNotBlank() }.distinct()
         val games = if (spaceIds.isEmpty()) emptyList() else fetchOwnedGames(session, spaceIds)
-        // Ubisoft serves neither achievements nor playtime to a third-party client. Its own
-        // launcher reads achievements over a socket service that refuses any client it does not
-        // recognise (probed repeatedly: the same authenticate is answered once, then dropped), and
-        // its statscard answers without a named playtime stat. So neither is attempted here: no
-        // socket, no per-game stat call, nothing that can cost the sync a timeout.
-        lastSyncDiagnostics = "entitlements " + entitlements.size +
-            ", spaces " + spaceIds.size + ", games " + games.size +
-            "; Ubisoft does not serve achievements or playtime to third-party clients"
-
-        games.map { game ->
+        // Ubisoft's socket service refuses any client it does not recognise, so achievements are
+        // not read there. Its statscard does answer over plain HTTP, and each stat names itself,
+        // so the earned count comes from the stat Ubisoft calls "Achievements Unlocked".
+        val seenNames = linkedSetOf<String>()
+        val built = games.map { game ->
             val gameId = "ubisoft-" + game.spaceId
+            val stats = runCatching { fetchStats(session, game.spaceId) }.getOrDefault(emptyList())
+            for (stat in stats) seenNames += stat.name
+            val unlocked = stats.firstOrNull { stat ->
+                stat.name.contains("achievement", ignoreCase = true) && stat.value.toIntOrNull() != null
+            }?.value?.toIntOrNull()
+            val playtime = stats.firstOrNull { stat ->
+                stat.name.contains("time", ignoreCase = true) ||
+                    stat.name.contains("played", ignoreCase = true)
+            }
             Game(
                 id = gameId,
                 title = game.name.ifBlank { "Ubisoft game " + game.spaceId },
                 platforms = listOf(GamePlatform.UBISOFT),
-                playtimeMinutes = 0,
-                playtimeKnown = false,
+                // A time stat is only shown when its name says the unit; otherwise the raw name and
+                // value go to the status line and the card shows no number rather than a wrong one.
+                playtimeMinutes = playtime?.let { statMinutes(it) } ?: 0,
+                playtimeKnown = playtime?.let { statMinutes(it) } != null,
                 recentPlaytimeMinutes = 0,
                 lastPlayedLabel = "",
                 lastPlayedEpochOrder = 0L,
                 coverUrl = null,
                 isFavorite = gameId in existingFavorites,
+                unlockedAchievementsOverride = unlocked,
             )
         }
+        lastSyncDiagnostics = "entitlements " + entitlements.size +
+            ", spaces " + spaceIds.size + ", games " + games.size +
+            ", with an achievement count " + built.count { it.unlockedAchievementsOverride != null } +
+            (if (seenNames.isEmpty()) {
+                "; statscard named no stats"
+            } else {
+                "; stats seen: " + seenNames.joinToString(", ").take(160)
+            })
+        built
     }
 
+    /** Minutes out of a named stat, only when its name carries the unit. */
+    private fun statMinutes(stat: UbiStat): Int? {
+        val number = stat.value.filter { it.isDigit() }.toIntOrNull() ?: return null
+        val name = stat.name.lowercase()
+        return when {
+            name.contains("hour") -> number * 60
+            name.contains("minute") -> number
+            name.contains("second") -> number / 60
+            else -> null
+        }
+    }
 
     private suspend fun fetchEntitlements(session: UbisoftSession): List<UbiEntitlement> {
         val response = client.get(
@@ -235,7 +262,12 @@ class UbisoftRepository(
      * Whatever came back is recorded once, so the card can say why there is no number instead of
      * showing a silent zero.
      */
-    private suspend fun fetchPlaytime(session: UbisoftSession, spaceId: String): Int? {
+    /**
+     * One game's stats, read over plain HTTP. The statscard answers a list of stats, each with a
+     * displayName and a value, so the numbers we show are the ones Ubisoft names rather than a
+     * guess at which field holds them.
+     */
+    private suspend fun fetchStats(session: UbisoftSession, spaceId: String): List<UbiStat> {
         val ids = listOfNotNull(session.profileId.takeIf { it.isNotBlank() }, "me").distinct()
         for (id in ids) {
             val response = client.get(
@@ -244,57 +276,42 @@ class UbisoftRepository(
                 sessionHeaders(session, "en-GB")
                 header("Ubi-SpaceId", spaceId)
             }
-            val body = response.bodyAsText()
-            if (playtimeNote == null) {
-                playtimeNote = "statscard " + response.status.value + " as " +
-                    (if (id == "me") "me" else "profile") +
-                    " fields " + describeFields(body) +
-                    " stats [" + describeStats(body) + "]"
-            }
             if (!response.status.isSuccess()) continue
-            val minutes = parseStatscardMinutes(body) ?: parsePlaytimeMinutes(body)
-            if (minutes != null) {
-                statscardNote?.let { playtimeNote = playtimeNote + " (" + it + ")" }
-                return minutes
-            }
+            val stats = parseStats(response.bodyAsText())
+            if (stats.isNotEmpty()) return stats
         }
-        return null
+        return emptyList()
     }
 
-    /** The first level's field names, so a wrong shape is a named finding, not a guess. */
-    private fun describeFields(body: String): String = runCatching {
-        val root = json.parseToJsonElement(body).jsonObject
-        root.keys.joinToString(",").take(80).ifBlank { "none" }
-    }.getOrDefault("unparsable")
-
     /**
-     * The stat names and values the card carries, so a playtime that is not called "playtime"
-     * can be seen rather than guessed at.
+     * The stat names and values out of a statscard payload. Each entry names itself in
+     * `displayName`, and the number it holds is `value`, or `lastModified` where Ubisoft puts the
+     * figure there instead.
      */
-    private fun describeStats(body: String): String = runCatching {
-        val root = json.parseToJsonElement(body).jsonObject
-        val cards = root.entries.firstOrNull { it.key.equals("Statscards", ignoreCase = true) }?.value
-        val pairs = mutableListOf<String>()
+    private fun parseStats(body: String): List<UbiStat> {
+        val root = runCatching {
+            json.parseToJsonElement(body)
+        }.getOrNull() ?: return emptyList()
+        val out = mutableListOf<UbiStat>()
         fun walk(element: kotlinx.serialization.json.JsonElement) {
             when (element) {
                 is JsonObject -> {
-                    val name = element["name"]?.jsonPrimitive?.contentOrNull
-                        ?: element["label"]?.jsonPrimitive?.contentOrNull
-                    val value = element["value"]?.jsonPrimitive?.contentOrNull
-                    if (name != null && value != null && pairs.size < 8) pairs += name + "=" + value
+                    val name = element["displayName"]?.jsonPrimitive?.contentOrNull
+                    if (!name.isNullOrBlank()) {
+                        val value = element["value"]?.jsonPrimitive?.contentOrNull
+                            ?: element["lastModified"]?.jsonPrimitive?.contentOrNull
+                            ?: element["obj"]?.jsonPrimitive?.contentOrNull
+                        if (!value.isNullOrBlank()) out += UbiStat(name.trim(), value.trim())
+                    }
                     element.values.forEach { walk(it) }
                 }
                 is JsonArray -> element.forEach { walk(it) }
                 else -> Unit
             }
         }
-        cards?.let { walk(it) }
-        val named = pairs.joinToString(",").take(140).ifBlank { "no named stats" }
-        // The raw start of the list, so a shape that is neither named pairs nor a map is visible
-        // rather than another round of guessing.
-        val raw = cards?.toString().orEmpty().replace("\n", " ").take(160)
-        named + " raw " + raw
-    }.getOrDefault("unreadable")
+        walk(root)
+        return out
+    }
 
     /** Recorded once per sync: what the statscard answered, for the status line. */
     private var playtimeNote: String? = null
@@ -487,6 +504,9 @@ data class UbiEntitlement(
     val name: String = "",
     val gameId: String = "",
 )
+
+/** One named stat from a game's statscard. */
+data class UbiStat(val name: String, val value: String)
 
 data class UbiGame(
     val spaceId: String = "",
