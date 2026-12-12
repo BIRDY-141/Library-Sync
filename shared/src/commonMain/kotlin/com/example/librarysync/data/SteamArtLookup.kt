@@ -160,12 +160,18 @@ class SteamArtLookup(
                 for (ch in title) {
                     when {
                         ch.isLetterOrDigit() -> append(ch.lowercaseChar())
-                        ch == ' ' || ch == '-' || ch == ':' || ch == '\'' || ch == ',' -> append(' ')
+                        // Every apostrophe shape is a separator, not a letter: Steam writes
+                        // "Assassin's" with a curly mark and Ubisoft writes it with a straight one,
+                        // and leaving one attached makes it a different token.
+                        ch in APOSTROPHES -> append(' ')
+                        ch == ' ' || ch == '-' || ch == ':' || ch == ',' -> append(' ')
                     }
                 }
             }
             return stripped.split(' ').filter { it.isNotBlank() }.joinToString(" ")
         }
+
+        private const val APOSTROPHES = "\u2019\u2018\u02bc\u00b4`'"
 
         /** Edition words that do not change which game this is. */
         private val EDITION_WORDS = setOf(

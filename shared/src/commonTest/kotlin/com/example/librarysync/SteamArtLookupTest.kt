@@ -112,4 +112,27 @@ class SteamArtLookupTest {
         assertEquals("3354750", hits.first().appId)
         assertTrue(SteamArtLookup.parseCommunity("{}").isEmpty())
     }
+
+    @Test
+    fun `a curly apostrophe is the same name as a straight one`() {
+        // Steam writes Assassin's with a curly mark, Ubisoft with a straight one.
+        assertTrue(
+            SteamArtLookup.isCloseMatch(
+                "Assassin's Creed® Chronicles: China",
+                "Assassin\u2019s Creed® Chronicles: China",
+            ),
+        )
+        // The episode word still has to decide between the three.
+        assertEquals(
+            "359610",
+            SteamArtLookup.bestMatch(
+                "Assassin's Creed® Chronicles: India",
+                listOf(
+                    SteamCandidate("354380", "Assassin\u2019s Creed® Chronicles: China"),
+                    SteamCandidate("359600", "Assassin\u2019s Creed® Chronicles: Russia"),
+                    SteamCandidate("359610", "Assassin\u2019s Creed® Chronicles: India"),
+                ),
+            )?.appId,
+        )
+    }
 }
