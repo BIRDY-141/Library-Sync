@@ -132,49 +132,32 @@ class UbisoftRepository(
         val entitlements = fetchEntitlements(session)
         val spaceIds = entitlements.map { it.spaceId }.filter { it.isNotBlank() }.distinct()
         val games = if (spaceIds.isEmpty()) emptyList() else fetchOwnedGames(session, spaceIds)
-        val played = runCatching { fetchGamesPlayed(session) }.getOrDefault(emptyMap())
-        playtimeNote = null
-        refreshNote = null
-        // Achievements come from the launcher's socket service, not HTTP. If it refuses, the rest
-        // of the card is unaffected and the rows simply carry no achievement count.
-        // The socket service drops an authenticate from a ticket it will not accept, and a
-        // freshly signed ticket is what its own client sends. A refresh that fails changes
-        // nothing: the existing sign-in is kept and the old ticket is used.
-        val socketTicket = runCatching { refreshedTicket(session) }.getOrDefault(session.ticket)
-        val achievementRead = runCatching {
-            fetchUbisoftUnlockedAchievements(socketTicket, session.userId, games.map { it.spaceId })
-        }.getOrDefault(UbisoftAchievementRead(steps = "call failed"))
-        val unlockedAchievements = achievementRead.counts
+        // Ubisoft serves neither achievements nor playtime to a third-party client. Its own
+        // launcher reads achievements over a socket service that refuses any client it does not
+        // recognise (probed repeatedly: the same authenticate is answered once, then dropped), and
+        // its statscard answers without a named playtime stat. So neither is attempted here: no
+        // socket, no per-game stat call, nothing that can cost the sync a timeout.
         lastSyncDiagnostics = "entitlements " + entitlements.size +
             ", spaces " + spaceIds.size + ", games " + games.size +
-            ", played " + played.size +
-            ", achievements " + unlockedAchievements.size +
-            " (" + achievementRead.steps + ")"
+            "; Ubisoft does not serve achievements or playtime to third-party clients"
 
-        val built = games.map { game ->
-            val playtime = runCatching { fetchPlaytime(session, game.spaceId) }.getOrNull()
-            val lastPlayed = played[game.spaceId]
+        games.map { game ->
             val gameId = "ubisoft-" + game.spaceId
             Game(
                 id = gameId,
                 title = game.name.ifBlank { "Ubisoft game " + game.spaceId },
                 platforms = listOf(GamePlatform.UBISOFT),
-                playtimeMinutes = playtime ?: 0,
-                playtimeKnown = playtime != null,
+                playtimeMinutes = 0,
+                playtimeKnown = false,
                 recentPlaytimeMinutes = 0,
-                // Says what we hold, not what Ubisoft did or did not do: an empty slot that claims
-                // "Ubisoft did not report this" is a claim about their side we cannot back.
-                lastPlayedLabel = lastPlayed ?: "No playtime reported",
+                lastPlayedLabel = "",
                 lastPlayedEpochOrder = 0L,
                 coverUrl = null,
                 isFavorite = gameId in existingFavorites,
-                unlockedAchievementsOverride = unlockedAchievements[game.spaceId],
             )
         }
-        playtimeNote?.let { note -> lastSyncDiagnostics = lastSyncDiagnostics + "; " + note }
-        refreshNote?.let { note -> lastSyncDiagnostics = lastSyncDiagnostics + "; " + note }
-        built
     }
+
 
     private suspend fun fetchEntitlements(session: UbisoftSession): List<UbiEntitlement> {
         val response = client.get(

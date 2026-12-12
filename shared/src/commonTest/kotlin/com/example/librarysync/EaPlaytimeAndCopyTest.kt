@@ -147,30 +147,8 @@ class CardCopyTest {
     }
 }
 
-/** The Ubisoft statscard answers a list of named stats; playtime is one of them. */
-class UbisoftStatscardTest {
-
-    @Test
-    fun playtimeComesFromTheStatThatNamesTime() {
-        val body = """
-            {"profileId":"p","spaceId":"635","Statscards":[
-              {"name":"General","stats":[
-                 {"name":"Playtime","value":72720},
-                 {"name":"Sessions","value":42}
-              ]}
-            ]}
-        """.trimIndent()
-        // 72720 seconds is 20h 12m.
-        assertEquals(1212, com.example.librarysync.data.UbisoftRepository.parseStatscardMinutes(body))
-        assertEquals(null, com.example.librarysync.data.UbisoftRepository.parseStatscardMinutes("{}"))
-        assertEquals(
-            null,
-            com.example.librarysync.data.UbisoftRepository.parseStatscardMinutes(
-                """{"Statscards":[{"name":"Sessions","value":42}]}""",
-            ),
-        )
-    }
-
+/** A test server or beta client is not a game to look art up for. */
+class TestBuildTitleTest {
     @Test
     fun aTestServerIsNotAGameToLookUp() {
         assertTrue(com.example.librarysync.data.SteamArtLookup.looksLikeTestBuild("Tom Clancy's Rainbow Six® Siege - Test Server"))

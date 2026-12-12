@@ -55,6 +55,10 @@ fun cardFailureLine(diagnostics: String?): String? {
  * authentication required" without Galaxy's client secret. An empty slot on the card would claim
  * something is missing, so the GOG card does not show the two slots at all.
  */
-fun showsPlaytime(game: Game): Boolean = game.platforms.firstOrNull() != GamePlatform.GOG
+private val NO_PLAYTIME_OR_ACHIEVEMENTS = setOf(GamePlatform.GOG, GamePlatform.UBISOFT)
 
-fun showsAchievements(game: Game): Boolean = game.platforms.firstOrNull() != GamePlatform.GOG
+fun showsPlaytime(game: Game): Boolean =
+    game.platforms.firstOrNull() !in NO_PLAYTIME_OR_ACHIEVEMENTS
+
+fun showsAchievements(game: Game): Boolean =
+    game.platforms.firstOrNull() !in NO_PLAYTIME_OR_ACHIEVEMENTS
