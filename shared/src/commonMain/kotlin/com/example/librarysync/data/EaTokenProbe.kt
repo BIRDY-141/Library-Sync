@@ -17,6 +17,20 @@ import kotlinx.serialization.json.contentOrNull
  */
 object EaTokenProbe {
 
+    /**
+     * The exact request EA's own web pages make for a token: their client, their registered
+     * redirect, implicit flow, no secret. Unauthenticated it answers 302 to
+     * .../auth.html#error=login_required&error_number=102100, which is how we know the pair is
+     * registered and that a signed-in session should come back with the token in the same place.
+     */
+    const val AUTH_URL =
+        "https://accounts.ea.com/connect/auth?client_id=DX_DROP_JS_WEB_APP&response_type=token" +
+            "&prompt=none&redirect_uri=https%3A%2F%2Fwww.ea.com%2Fstatic-pages%2Fauth.html"
+
+    /** True when EA answered the token request with a sign-in problem instead of a token. */
+    fun loginRequired(url: String): Boolean =
+        url.contains("login_required") || url.contains("error_number=102100")
+
     /** EA's implicit flow puts the token in the URL fragment: ...#access_token=XYZ&expires_in=... */
     fun tokenFromUrl(url: String): String? {
         if (url.isBlank()) return null

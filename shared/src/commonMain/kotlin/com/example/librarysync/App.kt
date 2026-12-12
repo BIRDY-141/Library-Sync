@@ -143,6 +143,7 @@ fun App() {
 
                 if (state.showEaLoginDialog) {
                     EaLoginDialog(
+                        diagnostic = state.eaDiagnostics,
                         onDismiss = viewModel::dismissEaLogin,
                         onEvidence = viewModel::completeEaEvidence,
                     )

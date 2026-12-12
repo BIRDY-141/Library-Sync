@@ -52,3 +52,32 @@ class EaTokenProbeTest {
         assertEquals(listOf("remid", "sid"), names)
     }
 }
+
+/** The token request this app makes is EA's own: their client, their redirect, implicit flow. */
+class EaAuthUrlTest {
+
+    @Test
+    fun theAuthUrlAsksForATokenInTheFragment() {
+        val url = com.example.librarysync.data.EaTokenProbe.AUTH_URL
+        assertTrue(url.startsWith("https://accounts.ea.com/connect/auth?"))
+        assertTrue(url.contains("client_id=DX_DROP_JS_WEB_APP"))
+        assertTrue(url.contains("response_type=token"))
+        assertTrue(url.contains("prompt=none"))
+        assertTrue(url.contains("redirect_uri=https%3A%2F%2Fwww.ea.com%2Fstatic-pages%2Fauth.html"))
+    }
+
+    @Test
+    fun theTokenIsReadFromTheAddressEaRedirectsTo() {
+        val landed = "https://www.ea.com/static-pages/auth.html#access_token=EA_TOKEN&expires_in=3600"
+        assertEquals("EA_TOKEN", com.example.librarysync.data.EaTokenProbe.tokenFromUrl(landed))
+    }
+
+    @Test
+    fun aSignedOutAnswerIsRecognised() {
+        val refused = "https://www.ea.com/static-pages/auth.html#error_code=login_required&error=login_required&error_number=102100"
+        assertTrue(com.example.librarysync.data.EaTokenProbe.loginRequired(refused))
+        assertEquals(false, com.example.librarysync.data.EaTokenProbe.loginRequired(
+            "https://www.ea.com/static-pages/auth.html#access_token=EA_TOKEN",
+        ))
+    }
+}

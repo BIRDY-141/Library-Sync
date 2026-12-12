@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
  */
 @Composable
 expect fun EaLoginDialog(
+    diagnostic: String?,
     onDismiss: () -> Unit,
     onEvidence: (url: String, storageJson: String, cookies: String) -> Unit,
 )

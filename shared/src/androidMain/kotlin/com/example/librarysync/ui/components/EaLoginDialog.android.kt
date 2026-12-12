@@ -35,6 +35,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.librarysync.data.EaRepository
+import com.example.librarysync.data.EaTokenProbe
 
 /**
  * EA's sign-in page, in a browser view set up to look like Chrome.
@@ -46,12 +47,14 @@ import com.example.librarysync.data.EaRepository
  */
 @Composable
 actual fun EaLoginDialog(
+    diagnostic: String?,
     onDismiss: () -> Unit,
     onEvidence: (url: String, storageJson: String, cookies: String) -> Unit,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var currentUrl by remember { mutableStateOf("") }
+    var captureMode by remember { mutableStateOf(false) }
     val logLines = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
 
@@ -89,8 +92,19 @@ actual fun EaLoginDialog(
                             } else {
                                 view.evaluateJavascript(PROBE_JS) { raw ->
                                     val storage = unquoteJs(raw)
-                                    statusText = "Sent what the page left behind."
-                                    onEvidence(currentUrl, storage, cookies)
+                                    val storageHasToken = storage.trim().let {
+                                        it.length > 2 && it != "{}"
+                                    }
+                                    if (currentUrl.contains("access_token") || storageHasToken) {
+                                        statusText = "Sent what the page left behind."
+                                        onEvidence(currentUrl, storage, cookies)
+                                    } else {
+                                        // Nothing in the page. Ask EA for a token the same way
+                                        // EA's own site does, and catch what comes back.
+                                        captureMode = true
+                                        statusText = "Asking EA for a token the way EA's own site does..."
+                                        view.loadUrl(EaTokenProbe.AUTH_URL)
+                                    }
                                 }
                             }
                         },
@@ -110,7 +124,9 @@ actual fun EaLoginDialog(
                     )
                 }
 
-                statusText?.let { line ->
+                // The card is behind this sheet, so the outcome is shown here too: he should not
+                // have to close anything to find out what EA said.
+                (diagnostic ?: statusText)?.let { line ->
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -149,6 +165,23 @@ actual fun EaLoginDialog(
                                 override fun onPageFinished(view: WebView, url: String?) {
                                     val landed = url.orEmpty()
                                     currentUrl = landed
+                                    if (captureMode) {
+                                        view.evaluateJavascript("location.href") { raw ->
+                                            val href = unquoteJs(raw)
+                                            if (href.contains("access_token")) {
+                                                log("EA handed a token back")
+                                                statusText = "EA handed a token back."
+                                                onEvidence(href, "", readEaCookies())
+                                            } else {
+                                                val fragment = href.substringAfter('#', "")
+                                                statusText = if (fragment.isBlank()) {
+                                                    "EA answered the token request without a token."
+                                                } else {
+                                                    "EA answered: " + fragment.take(120)
+                                                }
+                                            }
+                                        }
+                                    }
                                     // The fragment carries the token in EA's implicit flow, so the
                                     // address is logged without its fragment.
                                     log("loaded " + landed.substringBefore('#'))

@@ -652,7 +652,8 @@ class LibrarySyncViewModel(
                     lastSyncedLabel = "Never",
                 )
                 persistCurrentState()
-                showEaLoginDialogFlow.value = false
+                // The sheet stays open on purpose: the verdict is written in its strip, and the
+                // card is behind it. He closes it when he has read the line.
             }
         }
     }
