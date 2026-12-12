@@ -461,7 +461,7 @@ fun ExpressiveGameCard(
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
-                            text = "No Steam achievements",
+                            text = noAchievementsLabel(game),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         )
@@ -579,7 +579,7 @@ fun CompactGameRow(
                     }
                 } else {
                     Text(
-                        text = "No Steam achievements",
+                        text = noAchievementsLabel(game),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     )

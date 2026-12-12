@@ -683,6 +683,9 @@ class LibrarySyncViewModel(
                 )
                 eaSessionFlow.value = session
                 persistCurrentState()
+                // He asked for Done to close the tab once the token comes back, so the verdict
+                // lives on the card line from here.
+                showEaLoginDialogFlow.value = false
                 performEaSync(session)
                 // The sheet stays open on purpose: the verdict is written in its strip, and the
                 // card is behind it. He closes it when he has read the line.

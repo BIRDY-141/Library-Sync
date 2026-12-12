@@ -55,6 +55,9 @@ actual fun EaLoginDialog(
     var statusText by remember { mutableStateOf<String?>(null) }
     var currentUrl by remember { mutableStateOf("") }
     var captureMode by remember { mutableStateOf(false) }
+    // Close from inside the view too, the way back does, so the tab cannot outlive the token.
+    var closing by remember { mutableStateOf(false) }
+    if (closing) return
     val logLines = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
 
@@ -171,6 +174,8 @@ actual fun EaLoginDialog(
                                             if (href.contains("access_token")) {
                                                 log("EA handed a token back")
                                                 statusText = "EA handed a token back."
+                                                closing = true
+                                                onDismiss()
                                                 onEvidence(href, "", readEaCookies())
                                             } else {
                                                 val fragment = href.substringAfter('#', "")

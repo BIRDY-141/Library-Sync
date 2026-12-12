@@ -428,7 +428,13 @@ private fun PlatformConnectionCard(
                         }
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // weight(1f) matters: without it this column is measured at its narrowest and
+                    // the service name wraps one character per line, with the diagnostics text
+                    // eating the rest of the row.
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
                             text = platform.displayName,
                             style = MaterialTheme.typography.titleMedium,
@@ -453,12 +459,14 @@ private fun PlatformConnectionCard(
                     }
                 }
 
+                // Its own full-width row: inside the header row it squeezed the service name.
                 connection.diagnostics?.takeIf { it.isNotBlank() }?.let { diagnostics ->
                     Text(
                         text = diagnostics,
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
