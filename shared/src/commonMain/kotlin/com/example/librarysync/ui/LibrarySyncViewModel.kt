@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.librarysync.data.PersistedAppState
 import com.example.librarysync.data.SessionStorage
 import com.example.librarysync.data.SteamRepository
+import com.example.librarysync.data.EaRepository
+import com.example.librarysync.data.EaSessionExpiredException
 import com.example.librarysync.data.GogRepository
 import com.example.librarysync.data.GogSessionExpiredException
 import com.example.librarysync.data.createPlatformSessionStorage
@@ -16,6 +18,7 @@ import com.example.librarysync.domain.model.LibraryViewMode
 import com.example.librarysync.domain.model.PlatformConnection
 import com.example.librarysync.domain.model.SteamLoginResult
 import com.example.librarysync.domain.model.SteamSession
+import com.example.librarysync.domain.model.EaSession
 import com.example.librarysync.domain.model.GogSession
 import com.example.librarysync.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +36,7 @@ data class LibraryUiState(
     val connections: List<PlatformConnection> = emptyList(),
     val steamSession: SteamSession? = null,
     val gogSession: GogSession? = null,
+    val eaSession: EaSession? = null,
     val selectedPlatforms: Set<GamePlatform> = emptySet(),
     val sortOption: GameSortOption = GameSortOption.RECENTLY_PLAYED,
     val viewMode: LibraryViewMode = LibraryViewMode.CARDS,
@@ -42,6 +46,7 @@ data class LibraryUiState(
     val isSyncingAll: Boolean = false,
     val showSteamLoginDialog: Boolean = false,
     val showGogLoginDialog: Boolean = false,
+    val showEaLoginDialog: Boolean = false,
     val errorMessage: String? = null,
     val platformGameCounts: Map<GamePlatform, Int> = emptyMap(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -61,6 +66,7 @@ private data class UiPreferences(
 class LibrarySyncViewModel(
     val steamRepository: SteamRepository = SteamRepository(),
     val gogRepository: GogRepository = GogRepository(),
+    val eaRepository: EaRepository = EaRepository(),
     private val sessionStorage: SessionStorage = createPlatformSessionStorage(),
 ) : ViewModel() {
 
@@ -81,6 +87,10 @@ class LibrarySyncViewModel(
     private val showSteamLoginDialogFlow = MutableStateFlow(false)
     private val showGogLoginDialogFlow = MutableStateFlow(false)
     private val gogDiagnosticsFlow = MutableStateFlow<String?>(null)
+    private val eaSessionFlow = MutableStateFlow(initialPersisted.eaSession)
+    private val showEaLoginDialogFlow = MutableStateFlow(false)
+    private val isSyncingEaFlow = MutableStateFlow(false)
+    private val eaDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val errorMessageFlow = MutableStateFlow<String?>(null)
     private val themeModeFlow = MutableStateFlow(initialPersisted.themeMode)
     private val dynamicColorFlow = MutableStateFlow(initialPersisted.dynamicColor)
@@ -120,6 +130,10 @@ class LibrarySyncViewModel(
         errorMessageFlow,
         showGogLoginDialogFlow,
         gogDiagnosticsFlow,
+        eaSessionFlow,
+        showEaLoginDialogFlow,
+        isSyncingEaFlow,
+        eaDiagnosticsFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val games = values[0] as List<Game>
@@ -134,6 +148,10 @@ class LibrarySyncViewModel(
         val errorMessage = values[9] as String?
         val showGogLogin = values[10] as Boolean
         val gogDiagnostics = values[11] as String?
+        val eaSession = values[12] as EaSession?
+        val showEaLogin = values[13] as Boolean
+        val isSyncingEa = values[14] as Boolean
+        val eaDiagnostics = values[15] as String?
 
         buildUiState(
             games = games,
@@ -147,6 +165,10 @@ class LibrarySyncViewModel(
             showSteamLogin = showSteamLogin,
             showGogLogin = showGogLogin,
             gogDiagnostics = gogDiagnostics,
+            eaSession = eaSession,
+            showEaLogin = showEaLogin,
+            isSyncingEa = isSyncingEa,
+            eaDiagnostics = eaDiagnostics,
             errorMessage = errorMessage,
         )
     }.stateIn(
@@ -156,6 +178,7 @@ class LibrarySyncViewModel(
             games = initialPersisted.games,
             steamSession = initialPersisted.steamSession,
             gogSession = initialPersisted.gogSession,
+            eaSession = initialPersisted.eaSession,
             destination = AppDestination.LIBRARY,
             prefs = UiPreferences(
                 selectedPlatforms = emptySet(),
@@ -196,6 +219,10 @@ class LibrarySyncViewModel(
         showSteamLogin: Boolean,
         showGogLogin: Boolean = false,
         gogDiagnostics: String? = null,
+        eaSession: EaSession? = null,
+        showEaLogin: Boolean = false,
+        isSyncingEa: Boolean = false,
+        eaDiagnostics: String? = null,
         errorMessage: String?,
     ): LibraryUiState {
         val connections = GamePlatform.supported.map { platform ->
@@ -218,6 +245,15 @@ class LibrarySyncViewModel(
                     avatarUrl = gogSession?.avatarUrl,
                     lastSyncedLabel = gogSession?.lastSyncedLabel,
                     isSyncing = isSyncingGog,
+                )
+                GamePlatform.EA -> PlatformConnection(
+                    platform = platform,
+                    diagnostics = eaDiagnostics,
+                    isConnected = eaSession != null,
+                    accountHandle = eaSession?.eaId,
+                    accountId = eaSession?.pid,
+                    lastSyncedLabel = eaSession?.lastSyncedLabel,
+                    isSyncing = isSyncingEa,
                 )
                 else -> PlatformConnection(platform = platform, isConnected = false)
             }
@@ -279,6 +315,7 @@ class LibrarySyncViewModel(
             isSyncingAll = isSyncingSteam || isSyncingGog,
             showSteamLoginDialog = showSteamLogin,
             showGogLoginDialog = showGogLogin,
+            showEaLoginDialog = showEaLogin,
             errorMessage = errorMessage,
             platformGameCounts = platformCounts,
             themeMode = prefs.themeMode,
@@ -291,6 +328,7 @@ class LibrarySyncViewModel(
             PersistedAppState(
                 steamSession = steamSessionFlow.value,
                 gogSession = gogSessionFlow.value,
+                eaSession = eaSessionFlow.value,
                 games = gamesFlow.value,
                 themeMode = themeModeFlow.value,
                 dynamicColor = dynamicColorFlow.value,
@@ -393,6 +431,42 @@ class LibrarySyncViewModel(
         errorMessageFlow.value = message
     }
 
+    fun openEaLogin() {
+        errorMessageFlow.value = null
+        showEaLoginDialogFlow.value = true
+    }
+
+    fun dismissEaLogin() {
+        showEaLoginDialogFlow.value = false
+    }
+
+    fun completeEaLogin(accessToken: String) {
+        showEaLoginDialogFlow.value = false
+        if (isSyncingEaFlow.value) return
+        viewModelScope.launch {
+            isSyncingEaFlow.value = true
+            errorMessageFlow.value = null
+            eaRepository.fetchIdentity(accessToken).fold(
+                onSuccess = { identity ->
+                    val session = EaSession(
+                        pid = identity.pid,
+                        personaId = identity.personaId,
+                        eaId = identity.eaId,
+                        accessToken = accessToken,
+                        lastSyncedLabel = "Never",
+                    )
+                    eaSessionFlow.value = session
+                    persistCurrentState()
+                    performEaSync(session)
+                },
+                onFailure = { throwable ->
+                    errorMessageFlow.value = throwable.message ?: "EA sign-in failed."
+                    isSyncingEaFlow.value = false
+                },
+            )
+        }
+    }
+
     fun openGogLogin() {
         errorMessageFlow.value = null
         showGogLoginDialogFlow.value = true
@@ -477,6 +551,18 @@ class LibrarySyncViewModel(
                 errorMessageFlow.value = null
                 performSteamSync(session)
             }
+        } else if (platform == GamePlatform.EA) {
+            val session = eaSessionFlow.value
+            if (isSyncingEaFlow.value) return
+            if (session == null) {
+                openEaLogin()
+                return
+            }
+            viewModelScope.launch {
+                isSyncingEaFlow.value = true
+                errorMessageFlow.value = null
+                performEaSync(session)
+            }
         } else if (platform == GamePlatform.GOG) {
             val session = gogSessionFlow.value
             if (isSyncingGogFlow.value) return
@@ -492,12 +578,37 @@ class LibrarySyncViewModel(
         }
     }
 
+    private suspend fun performEaSync(session: EaSession) {
+        val existingFavorites = gamesFlow.value.filter { it.isFavorite }.map { it.id }.toSet()
+        eaRepository.syncLibrary(session = session, existingFavorites = existingFavorites).fold(
+            onSuccess = { eaGames ->
+                gamesFlow.update { current ->
+                    current.filterNot { GamePlatform.EA in it.platforms } + eaGames
+                }
+                eaSessionFlow.value = session.copy(lastSyncedLabel = "Just now")
+                eaDiagnosticsFlow.value = eaRepository.lastSyncDiagnostics
+                persistCurrentState()
+            },
+            onFailure = { error ->
+                if (error is EaSessionExpiredException) {
+                    gamesFlow.update { current -> current.filterNot { GamePlatform.EA in it.platforms } }
+                    eaSessionFlow.value = null
+                    persistCurrentState()
+                }
+                eaDiagnosticsFlow.value = eaRepository.lastSyncDiagnostics
+                errorMessageFlow.value = "Failed to sync EA: " + (error.message ?: "unknown error")
+            },
+        )
+        isSyncingEaFlow.value = false
+    }
+
     fun syncAllConnected() {
         val steam = steamSessionFlow.value
         val gog = gogSessionFlow.value
         
         if (steam != null) syncPlatform(GamePlatform.STEAM)
         if (gog != null) syncPlatform(GamePlatform.GOG)
+        if (eaSessionFlow.value != null) syncPlatform(GamePlatform.EA)
     }
 
     private suspend fun performSteamSync(session: SteamSession) {
@@ -550,6 +661,11 @@ class LibrarySyncViewModel(
                 steamSessionFlow.value = null
                 gamesFlow.update { current -> current.filterNot { GamePlatform.STEAM in it.platforms } }
                 sessionStorage.clearSteamCookies()
+            }
+            GamePlatform.EA -> {
+                eaSessionFlow.value = null
+                eaDiagnosticsFlow.value = null
+                gamesFlow.update { current -> current.filterNot { GamePlatform.EA in it.platforms } }
             }
             GamePlatform.GOG -> {
                 // Clearing the session alone would leave the old rows on screen and the card
