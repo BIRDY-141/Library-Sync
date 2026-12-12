@@ -10,6 +10,7 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -110,6 +111,71 @@ class EaRepository(
     /** Art already found, so a re-sync does not fetch the same page twice. */
     private val coverCache = mutableMapOf<String, String>()
 
+    data class ArtProbe(val fieldName: String?, val note: String)
+
+    private var artField: String? = null
+    private var artNote: String? = null
+
+    /**
+     * Asks EA's own schema which product field carries art.
+     *
+     * This is a throwaway probe on purpose: it is a separate query, so a wrong field name costs the
+     * art and nothing else. Introspection first (one call, exact answer); if the schema refuses
+     * introspection, the candidates are tried one at a time and the first that answers wins. Either
+     * way the outcome, including EA's own error text, is kept for the card's tap-to-see line.
+     */
+    suspend fun findArtField(token: String): ArtProbe {
+        artField?.let { return ArtProbe(it, artNote ?: "known from an earlier sync") }
+        for (typeName in ART_TYPE_CANDIDATES) {
+            val response = runCatching {
+                graphql(token, "query{__type(name:\"" + typeName + "\"){fields{name}}}")
+            }.getOrNull() ?: continue
+            if (response.status.value !in 200..299) continue
+            val body = response.bodyAsText()
+            val fields = parseTypeFields(body)
+            if (fields.isEmpty()) {
+                artNote = extractGraphqlError(body) ?: artNote
+                continue
+            }
+            val pick = fields.firstOrNull { name ->
+                name.contains("image", true) || name.contains("art", true) ||
+                    name.contains("tile", true) || name.contains("media", true)
+            }
+            if (pick != null) {
+                artField = pick
+                artNote = "art field from " + typeName + ": " + pick
+                return ArtProbe(pick, artNote!!)
+            }
+            artNote = typeName + " has no art field; fields: " + fields.take(12).joinToString(",")
+        }
+        for (candidate in ART_FIELD_CANDIDATES) {
+            val response = runCatching { graphql(token, artQuery(candidate)) }.getOrNull() ?: continue
+            val body = response.bodyAsText()
+            if (response.status.value in 200..299 && !body.contains("\"errors\"")) {
+                artField = candidate
+                artNote = "art field found by probing: " + candidate
+                return ArtProbe(candidate, artNote!!)
+            }
+            artNote = extractGraphqlError(body) ?: artNote
+        }
+        return ArtProbe(null, artNote ?: "EA did not name an art field")
+    }
+
+    /** One call for the whole library: slug -> art URL, using whatever field the probe found. */
+    suspend fun fetchArt(token: String, probe: ArtProbe): Map<String, String> {
+        val field = probe.fieldName ?: return emptyMap()
+        val response = runCatching { graphql(token, artQuery(field)) }.getOrNull() ?: return emptyMap()
+        if (response.status.value !in 200..299) return emptyMap()
+        return parseArt(response.bodyAsText(), field)
+    }
+
+    /** Translates slug-keyed art into game-id-keyed art for the library just read. */
+    fun artByGameId(art: Map<String, String>): Map<String, String> {
+        val out = mutableMapOf<String, String>()
+        for ((gameId, slug) in slugByGameId) art[slug]?.let { out[gameId] = it }
+        return out
+    }
+
     /** Fills covers for games that still have none. Cached slugs cost nothing. */
     suspend fun coversFor(games: List<Game>): Map<String, String> {
         val wanted = games.filter { it.coverUrl.isNullOrBlank() }
@@ -155,10 +221,13 @@ class EaRepository(
             "https://www.ea.com/games/" + slug,
             "https://www.ea.com/games/" + slug + "/" + slug,
         )) {
+            // A page that hangs must not hang the app: two and a half seconds, then move on.
             val response = runCatching {
-                client.get(url) {
-                    header("User-Agent", USER_AGENT)
-                    header("Accept", "text/html")
+                withTimeoutOrNull(2_500L) {
+                    client.get(url) {
+                        header("User-Agent", USER_AGENT)
+                        header("Accept", "text/html")
+                    }
                 }
             }.getOrNull() ?: continue
             if (response.status.value !in 200..299) continue
@@ -263,6 +332,82 @@ class EaRepository(
         }
 
         const val MAX_COVERS = 60
+
+        /** Types that could own a product's art, most specific first. */
+        val ART_TYPE_CANDIDATES = listOf("GameProduct", "OwnedGameProduct", "Product", "Game")
+
+        /** Field names tried one at a time when introspection is refused. */
+        val ART_FIELD_CANDIDATES = listOf(
+            "image", "tile", "packArt", "keyArt", "backgroundImage", "productImage", "media",
+        )
+
+        /** The same owned-games call, but asking for one art field on the product. */
+        fun artQuery(field: String): String =
+            "query{me{ownedGameProducts(storefronts:[EA,STEAM,EPIC],locale:\"DEFAULT\"," +
+                "paging:{limit:9999,next:null},productFound:true,downloadableOnly:false," +
+                "entitlementEnabled:true,platforms:[PC]){items{id:originOfferId " +
+                "product{id name gameSlug " + field + "}}}}}"
+
+        /** Field names out of query{__type(name){fields{name}}}. */
+        fun parseTypeFields(body: String): List<String> {
+            val root = runCatching {
+                Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
+            }.getOrNull() ?: return emptyList()
+            val type = (root["data"] as? JsonObject)?.get("__type") as? JsonObject ?: return emptyList()
+            val fields = type["fields"] as? JsonArray ?: return emptyList()
+            return fields.mapNotNull { element ->
+                ((element as? JsonObject)?.get("name"))?.jsonPrimitive?.contentOrNull
+            }
+        }
+
+        /** EA's own words when a query fails, so the card can show them verbatim. */
+        fun extractGraphqlError(body: String): String? {
+            val root = runCatching {
+                Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
+            }.getOrNull() ?: return null
+            val errors = root["errors"] as? JsonArray ?: return null
+            val first = errors.firstOrNull() as? JsonObject ?: return null
+            val message = first["message"]?.jsonPrimitive?.contentOrNull ?: return null
+            return "EA said: " + message.take(160)
+        }
+
+        /** slug -> art URL out of the art query, whatever shape the field came back in. */
+        fun parseArt(body: String, field: String): Map<String, String> {
+            val root = runCatching {
+                Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
+            }.getOrNull() ?: return emptyMap()
+            val data = root["data"] as? JsonObject ?: return emptyMap()
+            val me = data["me"] as? JsonObject ?: return emptyMap()
+            val owned = me["ownedGameProducts"] as? JsonObject ?: return emptyMap()
+            val items = owned["items"] as? JsonArray ?: return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            for (element in items) {
+                val row = element as? JsonObject ?: continue
+                val product = row["product"] as? JsonObject ?: continue
+                val slug = product.string("gameSlug")
+                val url = artValueToUrl(product[field]) ?: continue
+                if (slug.isNotBlank()) out[slug] = url
+            }
+            return out
+        }
+
+        /** The field may be a string, or an object carrying a path/url. */
+        fun artValueToUrl(element: kotlinx.serialization.json.JsonElement?): String? {
+            val raw = when (element) {
+                is kotlinx.serialization.json.JsonPrimitive -> element.contentOrNull
+                is JsonObject -> element.string("url").ifBlank { element.string("path") }
+                    .ifBlank { element.string("src") }
+                else -> null
+            }?.trim().orEmpty()
+            if (raw.isEmpty()) return null
+            return when {
+                raw.startsWith("https://") -> raw
+                raw.startsWith("//") -> "https:" + raw
+                raw.startsWith("/") -> "https://www.ea.com" + raw
+                raw.startsWith("http://") -> raw.replaceFirst("http://", "https://")
+                else -> null
+            }
+        }
 
         /** slug -> playtime minutes and last session, from me.recentGames.items. */
         fun parsePlaytime(body: String): Map<String, EaPlaytime> {

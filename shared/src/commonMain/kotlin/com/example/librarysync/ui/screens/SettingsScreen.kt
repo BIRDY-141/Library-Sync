@@ -523,29 +523,32 @@ private fun PlatformConnectionCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (connection.isConnected) {
-                    FilledTonalButton(
-                        onClick = onSync,
-                        enabled = !connection.isSyncing,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Sync,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sync")
-                    }
+            if (connection.isConnected) {
+                // Sync on its own full-width row. Three buttons sharing one row squeezed Steam's
+                // Sync down to a vertical pill that read "S y n c", one letter per line.
+                FilledTonalButton(
+                    onClick = onSync,
+                    enabled = !connection.isSyncing,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sync,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sync", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     if (platform == GamePlatform.STEAM) {
                         OutlinedButton(
                             onClick = onConfigureApiKey,
                             enabled = !connection.isSyncing,
+                            modifier = Modifier.weight(1f),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Key,
@@ -553,13 +556,18 @@ private fun PlatformConnectionCard(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(if (hasApiKey) "API Key ✓" else "API Key")
+                            Text(
+                                text = if (hasApiKey) "API Key ✓" else "API Key",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
 
                     OutlinedButton(
                         onClick = onDisconnect,
                         enabled = !connection.isSyncing,
+                        modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
@@ -570,9 +578,14 @@ private fun PlatformConnectionCard(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Unlink")
+                        Text("Unlink", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                } else {
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     // Steam and GOG both have a sign-in flow. The remaining platforms are
                     // listed so the library is honest about what it supports, not to fake a
                     // connection.

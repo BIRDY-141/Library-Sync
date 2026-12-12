@@ -479,14 +479,37 @@ class LibrarySyncViewModel(
                 // Art is a page per game, so it lands after the games are on screen instead of
                 // holding the sync for seconds. Cached slugs cost nothing on a re-sync.
                 if (eaGames.isNotEmpty()) {
-                    val covers = eaRepository.coversFor(eaGames)
-                    if (covers.isNotEmpty()) {
-                        gamesFlow.update { current ->
-                            current.map { game ->
-                                covers[game.id]?.let { url -> game.copy(coverUrl = url) } ?: game
+                    // Art runs on its own coroutine so nothing about it can hold the sync, the
+                    // spinner or the library. Bulk first (one probe, then one call), page fetches
+                    // only for what is still missing, each with its own short timeout.
+                    val token = session.accessToken
+                    viewModelScope.launch {
+                        val artProbe = eaRepository.findArtField(token)
+                        eaDiagnosticsFlow.value =
+                            (eaDiagnosticsFlow.value ?: "") + "; art: " + artProbe.note
+                        val bulkArt = eaRepository.artByGameId(
+                            eaRepository.fetchArt(token, artProbe),
+                        )
+                        if (bulkArt.isNotEmpty()) {
+                            gamesFlow.update { current ->
+                                current.map { game ->
+                                    bulkArt[game.id]?.let { url -> game.copy(coverUrl = url) } ?: game
+                                }
                             }
+                            persistCurrentState()
                         }
-                        persistCurrentState()
+                        val covers = eaRepository.coversFor(
+                            gamesFlow.value.filter { GamePlatform.EA in it.platforms }
+                                .filter { it.id !in bulkArt },
+                        )
+                        if (covers.isNotEmpty()) {
+                            gamesFlow.update { current ->
+                                current.map { game ->
+                                    covers[game.id]?.let { url -> game.copy(coverUrl = url) } ?: game
+                                }
+                            }
+                            persistCurrentState()
+                        }
                     }
                 }
             },
