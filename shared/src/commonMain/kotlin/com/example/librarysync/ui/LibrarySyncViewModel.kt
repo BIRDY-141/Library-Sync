@@ -217,6 +217,7 @@ class LibrarySyncViewModel(
             ubisoftDiagnostics = ubisoftDiagnostics,
             ubisoftTwoFactorPending = ubisoftTwoFactorPending,
             ubisoftTwoFactorHint = ubisoftTwoFactorHint,
+            showGogWebLogin = showGogWebLogin,
             errorMessage = errorMessage,
         )
     }.stateIn(

@@ -313,6 +313,25 @@ class LibrarySyncViewModelTest {
     }
 
     @Test
+    fun gogConnectOpensTheLoginPageNotASheet() = runTest(testDispatcher) {
+        val vm = LibrarySyncViewModel(
+            steamRepository = createMockSteamRepository(),
+            sessionStorage = InMemorySessionStorage(),
+        )
+        val collectJob = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        vm.openGogLogin()
+        advanceUntilIdle()
+
+        // Tapping Connect on GOG must reach the login page view: the sheet stays out of the way.
+        assertTrue(vm.uiState.value.showGogWebLoginDialog)
+        assertFalse(vm.uiState.value.showGogLoginDialog)
+
+        collectJob.cancel()
+    }
+
+    @Test
     fun steamOpenIdLoginVerifiesSyncsAndSortsLibrary() = runTest(testDispatcher) {
         val storage = InMemorySessionStorage()
         val vm = LibrarySyncViewModel(
