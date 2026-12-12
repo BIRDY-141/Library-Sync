@@ -76,6 +76,8 @@ class LibrarySyncViewModel(
     val gogRepository: GogRepository = GogRepository(),
     val eaRepository: EaRepository = EaRepository(),
     val ubisoftRepository: UbisoftRepository = UbisoftRepository(),
+    val gogPasswordLogin: com.example.librarysync.data.GogPasswordLogin =
+        com.example.librarysync.data.GogPasswordLogin(),
     private val sessionStorage: SessionStorage = createPlatformSessionStorage(),
 ) : ViewModel() {
 
@@ -605,6 +607,29 @@ class LibrarySyncViewModel(
 
     fun dismissGogLogin() {
         showGogLoginDialogFlow.value = false
+    }
+
+    /**
+     * GOG sign-in from the app's own sheet: the same form request the GOG login page makes, so the
+     * browser view and its Cloudflare challenge are out of the way. A successful sign-in yields the
+     * session cookies, which is exactly what the rest of the GOG code already uses.
+     */
+    fun completeGogPasswordLogin(email: String, password: String) {
+        if (isSyncingGogFlow.value) return
+        viewModelScope.launch {
+            isSyncingGogFlow.value = true
+            errorMessageFlow.value = null
+            gogPasswordLogin.signIn(email, password).fold(
+                onSuccess = { cookies ->
+                    isSyncingGogFlow.value = false
+                    completeGogLogin(cookies)
+                },
+                onFailure = { throwable ->
+                    errorMessageFlow.value = throwable.message ?: "GOG sign-in failed."
+                    isSyncingGogFlow.value = false
+                },
+            )
+        }
     }
 
     fun completeGogLogin(cookies: String) {
