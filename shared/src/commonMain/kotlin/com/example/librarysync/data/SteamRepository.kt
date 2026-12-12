@@ -1156,7 +1156,7 @@ class SteamRepository(
             }
             val body = response.bodyAsText()
             debug += "GetPlayerAchievements (key): HTTP " + response.status.value +
-                ", body " + body.take(200)
+                ", body " + scrubSecrets(body).take(200)
             if (!response.status.isSuccess()) return null
             val envelope = steamJson.decodeFromString<GetPlayerAchievementsEnvelope>(body)
             if (!envelope.playerstats.success) return null
@@ -1201,7 +1201,7 @@ class SteamRepository(
             }
             val body = response.bodyAsText()
             val label = if (viaHeader) "GetUserAchievements (Authorization header)" else "GetUserAchievements"
-            debug += label + ": HTTP " + response.status.value + ", body " + body.take(200)
+            debug += label + ": HTTP " + response.status.value + ", body " + scrubSecrets(body).take(200)
             if (!response.status.isSuccess()) return null
             val envelope = runCatching {
                 steamJson.decodeFromString<GetUserAchievementsEnvelope>(body)
@@ -1642,6 +1642,12 @@ class SteamRepository(
                 achievements.map { it.copy(unlocked = false, unlockedKnown = false) }
             }
         }
+
+        /** Diagnostics are screenshotted, so strip anything shaped like a credential. */
+        fun scrubSecrets(text: String): String = text.replace(
+            Regex("(?i)(access_token|refresh_token|token|key|ticket|sessionid|steamLoginSecure)\"?\\s*[:=]\\s*\"?[^&,\"\\s}]+"),
+            "$1=REDACTED",
+        )
 
         private fun normalizeAchievementKey(name: String): String =
             name.trim().lowercase().replace(Regex("[^a-z0-9]"), "")

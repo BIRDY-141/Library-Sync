@@ -128,7 +128,8 @@ actual fun GogLoginDialog(
 
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView, url: String?) {
-                                    log("loaded " + shorten(url))
+                                    // Host and path only: a redirect here can carry a one-time code.
+                                    log("loaded " + safeUrl(url))
                                     super.onPageFinished(view, url)
                                 }
 
@@ -138,8 +139,8 @@ actual fun GogLoginDialog(
                                     error: WebResourceError,
                                 ) {
                                     log(
-                                        "ERR " + error.errorCode + " " + shorten(request.url?.toString()) +
-                                            " " + error.description,
+                                        "ERR " + error.errorCode + " " + safeUrl(request.url?.toString()) +
+                                            " " + redactSecrets(error.description?.toString().orEmpty()),
                                     )
                                     super.onReceivedError(view, request, error)
                                 }
@@ -151,7 +152,7 @@ actual fun GogLoginDialog(
                                 ) {
                                     log(
                                         "HTTP " + errorResponse.statusCode + " " +
-                                            shorten(request.url?.toString()),
+                                            safeUrl(request.url?.toString()),
                                     )
                                     super.onReceivedHttpError(view, request, errorResponse)
                                 }
@@ -160,7 +161,8 @@ actual fun GogLoginDialog(
                             webChromeClient = object : WebChromeClient() {
                                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                                     log(
-                                        "JS " + shorten(message.message()) + " @" + message.lineNumber(),
+                                        "JS " + redactSecrets(message.message().orEmpty()).take(90) +
+                                            " @" + message.lineNumber(),
                                     )
                                     return true
                                 }
@@ -221,11 +223,6 @@ private const val CHROME_MOBILE_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/131.0.0.0 Mobile Safari/537.36"
 
-private fun shorten(value: String?): String {
-    if (value == null) return "-"
-    val trimmed = value.substringAfter("://", value)
-    return if (trimmed.length <= 70) trimmed else trimmed.take(70) + "..."
-}
 
 /**
  * The session cookie (gog-al) is set on the .gog.com domain, so reading it for either host returns
