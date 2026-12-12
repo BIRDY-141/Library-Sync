@@ -32,7 +32,7 @@ enum class GamePlatform(
         id = "ea",
         displayName = "EA App",
         shortName = "EA",
-        isSupported = false,
+        isSupported = true,
     ),
     UBISOFT(
         id = "ubisoft",
@@ -140,6 +140,16 @@ data class GogSession(
     val cookies: String? = null,
     val lastSyncedLabel: String? = null,
 )
+
+@Serializable
+data class EaSession(
+    val pid: String,
+    val personaId: String,
+    val eaId: String,
+    val accessToken: String,
+    val lastSyncedLabel: String? = null,
+)
+
 
 data class SteamLoginResult(
     val steamId64: String,
