@@ -112,31 +112,3 @@ class EaGraphqlErrorTest {
         assertTrue(EaRepository.suggestedFields("no hint here").isEmpty())
     }
 }
-
-/** GOG keeps its avatar out of the account payload; the user record is where it lives. */
-class GogAvatarTest {
-
-    @Test
-    fun aHashBecomesTheStorefrontsBigAvatarUrl() {
-        val body = """{"username":"BIRDY_141","avatar":"d17a31aaf2c6890e90d0a278ee13317d780f938959087769c8a37e397d65eaf2"}"""
-        assertEquals(
-            "https://images.gog-statics.com/d17a31aaf2c6890e90d0a278ee13317d780f938959087769c8a37e397d65eaf2_av_big.jpg",
-            com.example.librarysync.data.GogRepository.parseAvatarUrl(body),
-        )
-    }
-
-    @Test
-    fun aFullUrlIsUsedAsItComes() {
-        val body = """{"avatar":"https://images.gog-statics.com/abc_av_big.jpg"}"""
-        assertEquals(
-            "https://images.gog-statics.com/abc_av_big.jpg",
-            com.example.librarysync.data.GogRepository.parseAvatarUrl(body),
-        )
-    }
-
-    @Test
-    fun noAvatarMeansNoUrl() {
-        kotlin.test.assertNull(com.example.librarysync.data.GogRepository.parseAvatarUrl("{}"))
-        kotlin.test.assertNull(com.example.librarysync.data.GogRepository.parseAvatarUrl(""))
-    }
-}

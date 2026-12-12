@@ -122,6 +122,9 @@ class EaRepository(
     /** game id -> slug for the last library read, so art can be fetched after the games show. */
     private val slugByGameId = mutableMapOf<String, String>()
 
+    /** The slug EA reported for a game, which is the only thing that tells two same-named games apart. */
+    fun slugFor(gameId: String): String? = slugByGameId[gameId]
+
     /** Art already found, so a re-sync does not fetch the same page twice. */
     private val coverCache = mutableMapOf<String, String>()
 

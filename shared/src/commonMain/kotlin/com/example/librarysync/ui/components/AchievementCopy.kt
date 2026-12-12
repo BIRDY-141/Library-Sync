@@ -25,10 +25,18 @@ fun noAchievementsLabel(game: Game): String = when (game.platforms.firstOrNull()
  */
 fun cardFailureLine(diagnostics: String?): String? {
     if (diagnostics.isNullOrBlank()) return null
-    val looksFailed = diagnostics.contains("failed", ignoreCase = true) ||
-        diagnostics.contains("HTTP 4", ignoreCase = true) ||
-        diagnostics.contains("HTTP 5", ignoreCase = true) ||
-        diagnostics.contains("did not answer", ignoreCase = true) ||
-        diagnostics.contains("expired", ignoreCase = true)
+    // Art and avatar notes ride on the same line but are not the sync. A cover that would not
+    // resolve must never tell him the sync failed.
+    val syncPart = diagnostics.split(';')
+        .map { it.trim() }
+        .filterNot { it.startsWith("art", ignoreCase = true) }
+        .filterNot { it.startsWith("avatar", ignoreCase = true) }
+        .joinToString("; ")
+    if (syncPart.isBlank()) return null
+    val looksFailed = syncPart.contains("failed", ignoreCase = true) ||
+        syncPart.contains("HTTP 4", ignoreCase = true) ||
+        syncPart.contains("HTTP 5", ignoreCase = true) ||
+        syncPart.contains("did not answer", ignoreCase = true) ||
+        syncPart.contains("expired", ignoreCase = true)
     return if (looksFailed) "Last sync did not finish. Tap the status to see why." else null
 }

@@ -3,6 +3,7 @@ package com.example.librarysync
 import com.example.librarysync.data.EaRepository
 import com.example.librarysync.domain.model.Game
 import com.example.librarysync.domain.model.GamePlatform
+import com.example.librarysync.ui.components.cardFailureLine
 import com.example.librarysync.ui.components.noAchievementsLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -127,5 +128,21 @@ class CardCopyTest {
                 "for: $line",
             )
         }
+    }
+
+    @Test
+    fun `art notes never make a card say the sync failed`() {
+        assertEquals(
+            null,
+            cardFailureLine("owned games HTTP 200, items 12; art: checking; first: Skate -> no match [404 image/jpeg]"),
+        )
+        assertEquals(
+            null,
+            cardFailureLine("HTTP 200, items 12; art: EA said: Graphql validation error"),
+        )
+        assertEquals(
+            "Last sync did not finish. Tap the status to see why.",
+            cardFailureLine("owned games HTTP 401, errors present"),
+        )
     }
 }

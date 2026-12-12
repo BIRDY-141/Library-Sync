@@ -118,53 +118,6 @@ class GogRepository(
         GogAccount(userId = parsed.userId, username = parsed.username.ifBlank { "GOG user" })
     }
 
-    /**
-     * GOG's avatar is not in the account payload, but users.gog.com/users/<id> is a real route (it
-     * answers "User #1 not found" for an unknown id, so the route exists). This asks it with the
-     * session we already have and reads whatever avatar the user record carries.
-     */
-    data class AvatarLookup(val url: String?, val note: String)
-
-    /**
-     * GOG does not put the avatar in the account payload, so each surface its own clients use is
-     * tried in turn and every answer is reported. The note is what the card shows behind its tap,
-     * so "no avatar" is a finding with evidence rather than a shrug.
-     */
-    suspend fun fetchAvatar(cookies: String, userId: String): AvatarLookup {
-        if (cookies.isBlank()) return AvatarLookup(null, "no GOG session to ask with")
-        val candidates = buildList {
-            add("https://menu.gog.com/v1/account/basic")
-            if (userId.isNotBlank()) add("https://api.gog.com/v2/users/" + userId)
-            add("https://api.gog.com/v2/users/me")
-            if (userId.isNotBlank()) add("https://users.gog.com/users/" + userId)
-            add("https://www.gog.com/userData.json")
-        }
-        val notes = mutableListOf<String>()
-        for (url in candidates) {
-            val host = url.substringAfter("//").substringBefore('/')
-            val response = runCatching {
-                client.get(url) {
-                    header("Cookie", cookies)
-                    header("Accept", "application/json")
-                    header("User-Agent", USER_AGENT_STRING)
-                }
-            }.getOrNull()
-            if (response == null) {
-                notes += host + " no answer"
-                continue
-            }
-            val status = response.status.value
-            if (status !in 200..299) {
-                notes += host + " HTTP " + status
-                continue
-            }
-            val found = parseAvatarUrl(response.bodyAsText())
-            if (found != null) return AvatarLookup(found, host + " gave an avatar")
-            notes += host + " HTTP " + status + " without an avatar"
-        }
-        return AvatarLookup(null, notes.joinToString(", "))
-    }
-
     suspend fun syncGogLibrary(
         session: GogSession,
         existingFavorites: Set<String>,
@@ -269,19 +222,6 @@ class GogRepository(
          * The user record carries an avatar as a hash, an object or a URL. A hash becomes the
          * image service URL the storefront itself uses for big avatars.
          */
-        fun parseAvatarUrl(body: String): String? {
-            if (body.isBlank()) return null
-            val direct = Regex("https://[^\"']*images\\.gog-statics\\.com[^\"']*").find(body)?.value
-            if (direct != null && (direct.contains("_av") || direct.contains("avatar"))) return direct
-            val hash = Regex("\"avatar\"\\s*:\\s*\"([0-9a-fA-F]{16,})\"").find(body)
-                ?.groupValues?.getOrNull(1)
-                ?: Regex("\"avatar\"\\s*:\\s*\\{[^}]*\"([0-9a-fA-F]{16,})\"").find(body)
-                    ?.groupValues?.getOrNull(1)
-            if (hash != null) return "https://images.gog-statics.com/" + hash + "_av_big.jpg"
-            val url = Regex("\"avatar\"\\s*:\\s*\"([^\"]+)\"").find(body)
-                ?.groupValues?.getOrNull(1)
-            return url?.takeIf { it.startsWith("https://") }
-        }
 
         fun coverUrlFor(image: String): String? {
             val trimmed = image.trim()

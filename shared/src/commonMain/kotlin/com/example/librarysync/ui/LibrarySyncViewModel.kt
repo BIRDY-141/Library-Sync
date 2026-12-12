@@ -517,8 +517,15 @@ class LibrarySyncViewModel(
                             .filter { GamePlatform.EA in it.platforms }
                             .filter { it.id !in bulkArt && it.coverUrl.isNullOrBlank() }
                         val byTitle = mutableMapOf<String, String>()
+                        val unmatched = mutableListOf<String>()
                         for (game in eaWithoutArt) {
-                            steamArtLookup.artFor(game.title)?.let { url -> byTitle[game.id] = url }
+                            val slug = eaRepository.slugFor(game.id)
+                            val match = steamArtLookup.matchFor(game.title, slug)
+                            if (match != null) {
+                                byTitle[game.id] = match.url
+                            } else {
+                                unmatched += game.title + (slug?.let { " [" + it + "]" } ?: "")
+                            }
                         }
                         if (byTitle.isNotEmpty()) {
                             gamesFlow.update { current ->
@@ -534,7 +541,7 @@ class LibrarySyncViewModel(
                         val firstUrl = firstGame?.let { byTitle[it.id] }
                         val firstCheck = firstUrl?.let { steamArtLookup.imageStatus(it) }
                         val firstNote = if (firstUrl == null && firstGame != null) {
-                            steamArtLookup.diagnose(firstGame.title)
+                            steamArtLookup.diagnose(firstGame.title, eaRepository.slugFor(firstGame.id))
                         } else {
                             null
                         }
@@ -552,7 +559,15 @@ class LibrarySyncViewModel(
                                     (firstCheck?.let { " [" + it + "]" } ?: "") +
                                     (firstNote?.let { " (" + it + ")" } ?: "")
                             } ?: "") +
-                            (sample?.let { "; sample " + it.takeLast(48) } ?: "")
+                            (sample?.let { "; sample " + it.takeLast(48) } ?: "") +
+                            // Which games were left on the placeholder, by name, so a blank tile
+                            // is a named finding instead of a mystery.
+                            (if (unmatched.isEmpty()) {
+                                ""
+                            } else {
+                                "; no match for " + unmatched.take(3).joinToString(", ") +
+                                    (if (unmatched.size > 3) " +" + (unmatched.size - 3) else "")
+                            })
                         val covers = eaRepository.coversFor(
                             gamesFlow.value.filter { GamePlatform.EA in it.platforms }
                                 .filter { it.id !in bulkArt && it.id !in byTitle },
@@ -597,15 +612,11 @@ class LibrarySyncViewModel(
                     val otherGames = current.filterNot { GamePlatform.GOG in it.platforms }
                     otherGames + gogGames
                 }
-                val avatar = runCatching {
-                    gogRepository.fetchAvatar(session.cookies.orEmpty(), session.accountId)
-                }.getOrNull()
-                gogSessionFlow.value = session.copy(
-                    lastSyncedLabel = "Just now",
-                    avatarUrl = avatar?.url ?: session.avatarUrl,
-                )
-                gogDiagnosticsFlow.value = (gogRepository.lastSyncDiagnostics ?: "") +
-                    "; avatar: " + (avatar?.note ?: "lookup did not run")
+                // GOG does not expose a profile image to third-party apps: five of its own surfaces
+                // were probed and none carries one. Nothing is attempted here any more, because a
+                // failed avatar probe took the whole sync down with it. GOG keeps its initials.
+                gogSessionFlow.value = session.copy(lastSyncedLabel = "Just now")
+                gogDiagnosticsFlow.value = gogRepository.lastSyncDiagnostics ?: "" 
                 persistCurrentState()
             },
             onFailure = { error ->
