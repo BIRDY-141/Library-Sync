@@ -4,13 +4,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -21,13 +16,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.semantics.contentType
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.example.librarysync.ui.canSubmitCredentials
 
 /**
  * GOG sign-in, with two ways in.
@@ -48,7 +41,8 @@ fun GogPasswordDialog(
     var passwordVisible by remember { mutableStateOf(false) }
     var cookie by remember { mutableStateOf("") }
     var useCookieInstead by remember { mutableStateOf(false) }
-    val canSubmit = email.isNotBlank() && password.isNotBlank()
+    val passwordFocus = remember { FocusRequester() }
+    val canSubmit = canSubmitCredentials(email, password)
     val canSubmitCookie = cookie.isNotBlank()
 
     AlertDialog(
@@ -75,47 +69,27 @@ fun GogPasswordDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    OutlinedTextField(
+                    AccountEmailField(
                         value = email,
                         onValueChange = { email = it },
-                        label = { Text("GOG email") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth().semantics {
-                            contentType = ContentType.Username
-                        },
+                        label = "GOG email",
+                        imeAction = ImeAction.Next,
+                        keyboardActions = KeyboardActions(
+                            onNext = { passwordFocus.requestFocus() },
+                        ),
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    AccountPasswordField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Password") },
-                        singleLine = true,
-                        visualTransformation = if (passwordVisible) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth().semantics {
-                            contentType = ContentType.Password
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                Icon(
-                                    imageVector = if (passwordVisible) {
-                                        Icons.Rounded.VisibilityOff
-                                    } else {
-                                        Icons.Rounded.Visibility
-                                    },
-                                    contentDescription = if (passwordVisible) {
-                                        "Hide password"
-                                    } else {
-                                        "Show password"
-                                    },
-                                )
-                            }
-                        },
+                        label = "Password",
+                        visible = passwordVisible,
+                        onToggleVisible = { passwordVisible = !passwordVisible },
+                        imeAction = ImeAction.Done,
+                        keyboardActions = KeyboardActions(
+                            onDone = { if (canSubmit) onSubmit(email.trim(), password) },
+                        ),
+                        modifier = Modifier.focusRequester(passwordFocus),
                     )
                 }
                 Spacer(Modifier.height(6.dp))

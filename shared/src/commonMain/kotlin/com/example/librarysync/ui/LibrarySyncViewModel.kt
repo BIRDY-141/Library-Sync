@@ -49,6 +49,9 @@ data class LibraryUiState(
     val showGogLoginDialog: Boolean = false,
     val showGogWebLoginDialog: Boolean = false,
     val showUbisoftLoginDialog: Boolean = false,
+    // True while Ubisoft is being asked for a session, so the sign-in sheet can say it is working
+    // instead of looking dead while the request is out.
+    val isSyncingUbisoft: Boolean = false,
     val ubisoftTwoFactorPending: Boolean = false,
     val ubisoftTwoFactorHint: String? = null,
     val errorMessage: String? = null,
@@ -205,6 +208,9 @@ class LibrarySyncViewModel(
             games = initialPersisted.games,
             steamSession = initialPersisted.steamSession,
             gogSession = initialPersisted.gogSession,
+            // A connected Ubisoft account is shown as connected on the first frame too, not only
+            // after the state flows have combined.
+            ubisoftSession = initialPersisted.ubisoftSession,
             destination = AppDestination.LIBRARY,
             prefs = UiPreferences(
                 selectedPlatforms = emptySet(),
@@ -281,6 +287,9 @@ class LibrarySyncViewModel(
                     isConnected = ubisoftSession != null,
                     accountHandle = ubisoftSession?.nameOnPlatform,
                     accountId = ubisoftSession?.profileId,
+                    // The repository already resolves the avatar for the profile; the card was
+                    // dropping it, so Ubisoft showed the plain icon while Steam and GOG showed faces.
+                    avatarUrl = ubisoftSession?.avatarUrl,
                     lastSyncedLabel = ubisoftSession?.lastSyncedLabel,
                     isSyncing = isSyncingUbisoft,
                 )
@@ -345,6 +354,8 @@ class LibrarySyncViewModel(
             showSteamLoginDialog = showSteamLogin,
             showGogLoginDialog = showGogLogin,
             showUbisoftLoginDialog = showUbisoftLogin,
+            isSyncingUbisoft = isSyncingUbisoft,
+            ubisoftSession = ubisoftSession,
             showGogWebLoginDialog = showGogWebLogin,
             ubisoftTwoFactorPending = ubisoftTwoFactorPending,
             ubisoftTwoFactorHint = ubisoftTwoFactorHint,

@@ -11,6 +11,7 @@ import com.example.librarysync.domain.model.GamePlatform
 import com.example.librarysync.domain.model.GameSortOption
 import com.example.librarysync.domain.model.LibraryViewMode
 import com.example.librarysync.domain.model.SteamLoginResult
+import com.example.librarysync.domain.model.UbisoftSession
 import com.example.librarysync.domain.model.formatMinutes
 import com.example.librarysync.ui.LibrarySyncViewModel
 import com.example.librarysync.ui.theme.ThemeMode
@@ -519,6 +520,34 @@ class LibrarySyncViewModelTest {
 
         assertEquals("Robin", vm.uiState.value.steamSession?.personaName)
         assertEquals(3, vm.uiState.value.filteredGames.size)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun ubisoftCardShowsTheAvatarAndNameTheRepositoryResolved() = runTest(testDispatcher) {
+        val storage = InMemorySessionStorage(
+            PersistedAppState(
+                ubisoftSession = UbisoftSession(
+                    userId = "u-1",
+                    profileId = "profile-1",
+                    nameOnPlatform = "Seif",
+                    ticket = "ticket",
+                    avatarUrl = "https://example.com/avatar.png",
+                ),
+            ),
+        )
+        val vm = LibrarySyncViewModel(
+            steamRepository = createMockSteamRepository(),
+            sessionStorage = storage,
+        )
+        val collectJob = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        val ubisoft = vm.uiState.value.connections.first { it.platform == GamePlatform.UBISOFT }
+        assertTrue(ubisoft.isConnected)
+        assertEquals("Seif", ubisoft.accountHandle)
+        assertEquals("https://example.com/avatar.png", ubisoft.avatarUrl)
 
         collectJob.cancel()
     }

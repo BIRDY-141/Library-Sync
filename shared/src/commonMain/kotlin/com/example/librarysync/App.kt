@@ -132,6 +132,7 @@ fun App() {
                     UbisoftLoginDialog(
                         twoFactorPending = state.ubisoftTwoFactorPending,
                         twoFactorHint = state.ubisoftTwoFactorHint,
+                        isSubmitting = state.isSyncingUbisoft,
                         onDismiss = viewModel::dismissUbisoftLogin,
                         onSubmit = viewModel::completeUbisoftLogin,
                         onSubmitCode = viewModel::completeUbisoftTwoFactor,
