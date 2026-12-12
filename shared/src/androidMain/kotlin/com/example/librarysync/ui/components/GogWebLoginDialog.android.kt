@@ -100,6 +100,19 @@ actual fun GogWebLoginDialog(
                     }
                 }
 
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = "Tap SIGN IN on gog.com above, sign in, then tap Done at the top " +
+                            "when you are finished.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
@@ -150,9 +163,9 @@ actual fun GogWebLoginDialog(
                                     ) {
                                         signedIn = true
                                     }
-                                    if (stage == 0 && current.contains("login.gog.com")) {
+                                    if (stage == 0 && current.contains("gog.com")) {
                                         stage = 1
-                                        log("login page loaded")
+                                        log("home page loaded, sign in from SIGN IN")
                                     } else if (stage == 2 && current.contains("gog.com") &&
                                         !current.contains("login.gog.com")
                                     ) {
@@ -209,7 +222,7 @@ actual fun GogWebLoginDialog(
 
                             log("opening gog.com")
                             loadUrl(
-                                GOG_LOGIN_URL,
+                                GOG_STOREFRONT_URL,
                                 mapOf(
                                     "Accept-Language" to "en-US,en;q=0.9",
                                     "Sec-CH-UA" to CHROME_SEC_CH_UA,
