@@ -109,11 +109,12 @@ actual fun EaLoginDialog(
                                     if (url.startsWith("nucleus:rest", ignoreCase = true)) {
                                         val token = tokenFromRedirect(url)
                                         if (token != null) {
-                                            log("token received")
+                                            // Say that a token arrived, never what it is.
+                                            log("token received (" + token.length + " chars)")
                                             finished = true
                                             onEaSignedIn(token)
                                         } else {
-                                            log("redirect without token: " + url.take(60))
+                                            log("redirect arrived without a token")
                                             onError("EA returned without a token. Try signing in again.")
                                         }
                                         return true
@@ -122,7 +123,7 @@ actual fun EaLoginDialog(
                                 }
 
                                 override fun onPageFinished(view: WebView, url: String?) {
-                                    log("loaded " + (url ?: "-").take(70))
+                                    log("loaded " + safeUrl(url))
                                     super.onPageFinished(view, url)
                                 }
                             }
