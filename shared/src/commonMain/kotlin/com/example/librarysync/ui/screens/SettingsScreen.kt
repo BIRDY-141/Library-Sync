@@ -83,6 +83,7 @@ fun SettingsScreen(
     onSetCompactMode: (Boolean) -> Unit,
     onOpenSteamLogin: () -> Unit,
     onOpenGogLogin: () -> Unit,
+    onOpenEaLogin: () -> Unit,
     onUpdateSteamApiKey: (String) -> Unit,
     onSyncPlatform: (GamePlatform) -> Unit,
     onSyncAll: () -> Unit,
@@ -214,7 +215,11 @@ fun SettingsScreen(
                     hasApiKey = !state.steamSession?.apiKey.isNullOrBlank(),
                     onSync = { onSyncPlatform(connection.platform) },
                     onConnect = {
-                        if (connection.platform == GamePlatform.GOG) onOpenGogLogin() else onOpenSteamLogin()
+                        when (connection.platform) {
+                            GamePlatform.GOG -> onOpenGogLogin()
+                            GamePlatform.EA -> onOpenEaLogin()
+                            else -> onOpenSteamLogin()
+                        }
                     },
                     onConfigureApiKey = { showApiKeyDialog = true },
                     onDisconnect = { onDisconnectPlatform(connection.platform) },
@@ -428,6 +433,8 @@ private fun PlatformConnectionCard(
                                 "Sign in via Steam OpenID 2.0"
                             } else if (platform == GamePlatform.GOG) {
                                 "Sign in with your GOG account"
+                            } else if (platform == GamePlatform.EA) {
+                                "Sign in with your EA account"
                             } else {
                                 "Not connected yet"
                             },
@@ -527,7 +534,9 @@ private fun PlatformConnectionCard(
                     // Steam and GOG both have a sign-in flow. The remaining platforms are
                     // listed so the library is honest about what it supports, not to fake a
                     // connection.
-                    val canSignIn = platform == GamePlatform.STEAM || platform == GamePlatform.GOG
+                    val canSignIn = platform == GamePlatform.STEAM ||
+                        platform == GamePlatform.GOG ||
+                        platform == GamePlatform.EA
                     Button(
                         onClick = onConnect,
                         modifier = Modifier.fillMaxWidth(),
@@ -543,6 +552,7 @@ private fun PlatformConnectionCard(
                             when (platform) {
                                 GamePlatform.STEAM -> "Sign in with Steam"
                                 GamePlatform.GOG -> "Sign in with GOG"
+                                GamePlatform.EA -> "Sign in with EA"
                                 else -> "Coming soon"
                             },
                         )
