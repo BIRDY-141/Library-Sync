@@ -1,5 +1,6 @@
 package com.example.librarysync
 
+import com.example.librarysync.data.GogRepository
 import com.example.librarysync.data.PersistedAppState
 import com.example.librarysync.data.SessionStorage
 import com.example.librarysync.data.SteamConfirmationType
@@ -548,6 +549,44 @@ class LibrarySyncViewModelTest {
         assertTrue(ubisoft.isConnected)
         assertEquals("Seif", ubisoft.accountHandle)
         assertEquals("https://example.com/avatar.png", ubisoft.avatarUrl)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun gogDoneFromTheWebViewClosesTheViewAndKeepsTheSession() = runTest(testDispatcher) {
+        // Done is tapped inside the GOG web view, which covers the whole screen. If the view stays
+        // open, the sign-in runs behind it and the button looks dead. This pins the view closing.
+        val gogClient = HttpClient(
+            MockEngine {
+                respond(
+                    content = """{"isLoggedIn":true,"userId":"42","username":"Seif"}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(
+                        HttpHeaders.ContentType,
+                        ContentType.Application.Json.toString(),
+                    ),
+                )
+            },
+        )
+        val vm = LibrarySyncViewModel(
+            steamRepository = createMockSteamRepository(),
+            gogRepository = GogRepository(gogClient),
+            sessionStorage = InMemorySessionStorage(),
+        )
+        val collectJob = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        vm.openGogWebLogin()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.showGogWebLoginDialog)
+
+        vm.completeGogLogin("gog-al=session-token")
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.showGogWebLoginDialog)
+        assertFalse(vm.uiState.value.showGogLoginDialog)
+        assertEquals("Seif", vm.uiState.value.gogSession?.username)
 
         collectJob.cancel()
     }

@@ -629,6 +629,9 @@ class LibrarySyncViewModel(
 
     fun completeGogLogin(cookies: String) {
         showGogLoginDialogFlow.value = false
+        // Done is tapped inside the GOG web view, which covers the whole screen. Leaving it open
+        // means the sign-in runs behind it and the button looks dead, whether it worked or not.
+        showGogWebLoginDialogFlow.value = false
         if (isSyncingGogFlow.value) return
 
         viewModelScope.launch {

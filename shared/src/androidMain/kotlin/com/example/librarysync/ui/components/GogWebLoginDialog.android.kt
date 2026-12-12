@@ -31,11 +31,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -56,6 +59,7 @@ actual fun GogWebLoginDialog(
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var statusText by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val logLines = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
 
@@ -90,17 +94,26 @@ actual fun GogWebLoginDialog(
                     // Sign in on the page, then tap Done: that is the completion path.
                     TextButton(
                         onClick = {
-                            // Cookies set in the view are not readable until they are flushed.
-                            CookieManager.getInstance().flush()
-                            val cookies = collectGogCookies()
-                            if (!gogSessionCookiePresent(cookies)) {
-                                val others = if (cookies.isBlank()) 0 else cookies.split(";").size
-                                log("Done: no GOG session cookie yet, " + others + " other cookies")
-                                statusText = "GOG has not finished signing you in yet. Tap SIGN IN on " +
-                                    "the page above, sign in, then tap Done again."
-                            } else {
-                                statusText = "Found your GOG session. Reading your library..."
-                                onGogSignedIn(cookies)
+                            // The tap has to show something at once. The cookie read below can take
+                            // a moment, and a button that looks unresponsive reads as broken.
+                            statusText = "Checking your GOG session..."
+                            scope.launch {
+                                var cookies = readGogCookiesNow()
+                                if (!gogSessionCookiePresent(cookies)) {
+                                    // The view hands cookies to the shared jar asynchronously, so a
+                                    // session created a second ago can miss the first read.
+                                    delay(700)
+                                    cookies = readGogCookiesNow()
+                                }
+                                if (!gogSessionCookiePresent(cookies)) {
+                                    val others = if (cookies.isBlank()) 0 else cookies.split(";").size
+                                    log("Done: no GOG session cookie yet, " + others + " other cookies")
+                                    statusText = "GOG has not finished signing you in yet. Tap SIGN IN on " +
+                                        "the page above, sign in, then tap Done again."
+                                } else {
+                                    statusText = "Found your GOG session. Reading your library..."
+                                    onGogSignedIn(cookies)
+                                }
                             }
                         },
                     ) {
@@ -331,6 +344,11 @@ private const val CHROME_MOBILE_USER_AGENT =
  * The session cookie (gog-al) is set on the .gog.com domain, so reading it for either host returns
  * it. Both are merged and de-duplicated by name because the two hosts can disagree on order.
  */
+private fun readGogCookiesNow(): String {
+    CookieManager.getInstance().flush()
+    return collectGogCookies()
+}
+
 private fun collectGogCookies(): String {
     val manager = CookieManager.getInstance()
     val seen = LinkedHashMap<String, String>()
