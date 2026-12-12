@@ -132,9 +132,15 @@ class UbisoftRepository(
         val spaceIds = entitlements.map { it.spaceId }.filter { it.isNotBlank() }.distinct()
         val games = if (spaceIds.isEmpty()) emptyList() else fetchOwnedGames(session, spaceIds)
         val played = runCatching { fetchGamesPlayed(session) }.getOrDefault(emptyMap())
+        // Achievements come from the launcher's socket service, not HTTP. If it refuses, the rest
+        // of the card is unaffected and the rows simply carry no achievement count.
+        val unlockedAchievements = runCatching {
+            fetchUbisoftUnlockedAchievements(session.ticket, session.userId, games.map { it.spaceId })
+        }.getOrDefault(emptyMap())
         lastSyncDiagnostics = "entitlements " + entitlements.size +
             ", spaces " + spaceIds.size + ", games " + games.size +
-            ", played " + played.size
+            ", played " + played.size +
+            ", achievements " + unlockedAchievements.size
 
         games.map { game ->
             val playtime = runCatching { fetchPlaytime(session, game.spaceId) }.getOrNull()
@@ -151,6 +157,7 @@ class UbisoftRepository(
                 lastPlayedEpochOrder = 0L,
                 coverUrl = null,
                 isFavorite = gameId in existingFavorites,
+                unlockedAchievementsOverride = unlockedAchievements[game.spaceId],
             )
         }
     }
