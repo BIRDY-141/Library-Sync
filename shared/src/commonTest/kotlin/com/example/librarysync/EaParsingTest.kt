@@ -17,9 +17,9 @@ class EaParsingTest {
     fun thePlayerIsReadFromTheIdentityQuery() {
         val body = """{"data":{"me":{"player":{"pd":1006728660154,"psd":"abc","displayName":"BIRDY_S141"}}}}"""
         val player = EaRepository.parsePlayer(body)
-        assertEquals("1006728660154", player?.first)
-        assertEquals("abc", player?.second)
-        assertEquals("BIRDY_S141", player?.third)
+        assertEquals("1006728660154", player?.pid)
+        assertEquals("abc", player?.personaId)
+        assertEquals("BIRDY_S141", player?.displayName)
     }
 
     @Test

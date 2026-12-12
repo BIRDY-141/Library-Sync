@@ -62,3 +62,26 @@ class EaArtProbeTest {
         assertNull(EaRepository.artValueToUrl(null))
     }
 }
+
+/** The EA identity row carries the player's avatar; the card shows it like Steam's. */
+class EaAvatarTest {
+
+    @Test
+    fun theAvatarPathIsReadFromTheIdentityQuery() {
+        val body = """
+            {"data":{"me":{"player":{"pd":1006728660154,"psd":"abc","displayName":"BIRDY_S141",
+              "avatar":{"large":{"path":"https://drop-assets.ea.com/avatars/birdy.png"}}}}}}
+        """.trimIndent()
+        val player = EaRepository.parsePlayer(body)
+        assertEquals("BIRDY_S141", player?.displayName)
+        assertEquals("https://drop-assets.ea.com/avatars/birdy.png", player?.avatarUrl)
+    }
+
+    @Test
+    fun aPlayerWithoutAnAvatarStillParses() {
+        val body = """{"data":{"me":{"player":{"pd":1,"psd":"a","displayName":"X"}}}}"""
+        val player = EaRepository.parsePlayer(body)
+        assertEquals("X", player?.displayName)
+        kotlin.test.assertNull(player?.avatarUrl)
+    }
+}

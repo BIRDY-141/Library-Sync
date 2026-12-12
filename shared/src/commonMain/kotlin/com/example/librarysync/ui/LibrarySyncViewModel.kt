@@ -323,6 +323,7 @@ class LibrarySyncViewModel(
                     isConnected = eaSession != null,
                     accountHandle = eaSession?.displayName,
                     accountId = eaSession?.pid,
+                    avatarUrl = eaSession?.avatarUrl,
                     lastSyncedLabel = eaSession?.lastSyncedLabel,
                 )
                 else -> PlatformConnection(platform = platform, isConnected = false)
@@ -483,10 +484,19 @@ class LibrarySyncViewModel(
                     // spinner or the library. Bulk first (one probe, then one call), page fetches
                     // only for what is still missing, each with its own short timeout.
                     val token = session.accessToken
+                    val baseDiagnostics = eaDiagnosticsFlow.value ?: ""
+                    // Say art is being looked at straight away, so the tap never shows only the
+                    // old line while the probe is still running.
+                    eaDiagnosticsFlow.value = baseDiagnostics + "; art: checking"
                     viewModelScope.launch {
-                        val artProbe = eaRepository.findArtField(token)
-                        eaDiagnosticsFlow.value =
-                            (eaDiagnosticsFlow.value ?: "") + "; art: " + artProbe.note
+                        val artProbe = runCatching { eaRepository.findArtField(token) }
+                            .getOrElse { error ->
+                                EaRepository.ArtProbe(
+                                    fieldName = null,
+                                    note = "probe failed: " + (error.message ?: "unknown error"),
+                                )
+                            }
+                        eaDiagnosticsFlow.value = baseDiagnostics + "; art: " + artProbe.note
                         val bulkArt = eaRepository.artByGameId(
                             eaRepository.fetchArt(token, artProbe),
                         )
@@ -719,6 +729,7 @@ class LibrarySyncViewModel(
                     pid = identity?.pid.orEmpty(),
                     personaId = identity?.personaId.orEmpty(),
                     displayName = identity?.eaId,
+                    avatarUrl = identity?.avatarUrl,
                     lastSyncedLabel = "Never",
                 )
                 eaSessionFlow.value = session

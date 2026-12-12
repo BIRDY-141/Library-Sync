@@ -158,6 +158,7 @@ data class EaSession(
     val pid: String = "",
     val personaId: String = "",
     val displayName: String? = null,
+    val avatarUrl: String? = null,
     val lastSyncedLabel: String? = null,
 )
 

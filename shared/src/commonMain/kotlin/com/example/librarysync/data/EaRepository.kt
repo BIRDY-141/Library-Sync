@@ -25,6 +25,15 @@ data class EaIdentity(
     val pid: String,
     val personaId: String,
     val eaId: String,
+    val avatarUrl: String? = null,
+)
+
+/** The player row EA returns: identity plus the avatar it carries. */
+data class EaPlayer(
+    val pid: String,
+    val personaId: String,
+    val displayName: String,
+    val avatarUrl: String?,
 )
 
 /**
@@ -76,7 +85,12 @@ class EaRepository(
             throw Exception("EA answered HTTP " + response.status.value + " for the account")
         }
         val player = parsePlayer(body) ?: throw Exception("EA did not send a player back.")
-        EaIdentity(pid = player.first, personaId = player.second, eaId = player.third)
+        EaIdentity(
+            pid = player.pid,
+            personaId = player.personaId,
+            eaId = player.displayName,
+            avatarUrl = player.avatarUrl,
+        )
     }
 
     suspend fun syncLibrary(
@@ -253,7 +267,7 @@ class EaRepository(
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/131.0.0.0 Mobile Safari/537.36"
 
-        const val IDENTITY_QUERY = "query{me{player{pd psd displayName}}}"
+        const val IDENTITY_QUERY = "query{me{player{pd psd displayName avatar{large{path}}}}}"
 
         /** The owned-games query the current EA integration uses, trimmed to the fields we render. */
         const val OWNED_GAMES_QUERY =
@@ -283,8 +297,8 @@ class EaRepository(
 
         private const val HEX = "0123456789ABCDEF"
 
-        /** pd, psd and displayName out of query{me{player{...}}}. */
-        fun parsePlayer(body: String): Triple<String, String, String>? {
+        /** pd, psd, displayName and the avatar path out of query{me{player{...}}}. */
+        fun parsePlayer(body: String): EaPlayer? {
             val root = runCatching {
                 Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
             }.getOrNull() ?: return null
@@ -294,7 +308,15 @@ class EaRepository(
             val psd = player.string("psd")
             val name = player.string("displayName")
             if (pid.isBlank()) return null
-            return Triple(pid, psd, name.ifBlank { "EA player" })
+            val avatar = ((player["avatar"] as? JsonObject)?.get("large") as? JsonObject)
+                ?.string("path")
+                ?.let { artValueToUrl(kotlinx.serialization.json.JsonPrimitive(it)) }
+            return EaPlayer(
+                pid = pid,
+                personaId = psd,
+                displayName = name.ifBlank { "EA player" },
+                avatarUrl = avatar,
+            )
         }
 
         /** One row per owned game, from me.ownedGameProducts.items. */
