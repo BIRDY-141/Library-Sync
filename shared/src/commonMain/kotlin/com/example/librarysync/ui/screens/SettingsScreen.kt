@@ -69,6 +69,7 @@ import com.example.librarysync.domain.model.GamePlatform
 import com.example.librarysync.domain.model.LibraryViewMode
 import com.example.librarysync.domain.model.PlatformConnection
 import com.example.librarysync.ui.LibraryUiState
+import com.example.librarysync.ui.components.LocalOnlyDisclaimer
 import com.example.librarysync.ui.components.PlatformIcon
 import com.example.librarysync.ui.theme.ThemeMode
 import com.example.librarysync.utils.BackHandler
@@ -206,6 +207,10 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+
+            item(key = "local-only-note") {
+                LocalOnlyDisclaimer("the services you connect")
             }
 
             items(state.connections, key = { it.platform.id }) { connection ->

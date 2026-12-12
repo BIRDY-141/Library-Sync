@@ -10,6 +10,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,11 +81,9 @@ actual fun GogLoginDialog(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = "Sign in to GOG",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(8.dp).weight(1f),
-                    )
+                    Box(modifier = Modifier.padding(8.dp).weight(1f)) {
+                        ConnectSheetHeader("GOG")
+                    }
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     // Sign in on the page, then tap Done: that is the completion path.
                     TextButton(
@@ -211,6 +210,8 @@ actual fun GogLoginDialog(
                     },
                     onRelease = { it.destroy() },
                 )
+
+                LocalOnlyDisclaimer("GOG")
 
                 if (logLines.isNotEmpty()) {
                     Surface(

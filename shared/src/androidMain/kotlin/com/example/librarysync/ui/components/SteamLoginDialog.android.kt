@@ -400,7 +400,7 @@ actual fun SteamLoginDialog(
                         title = {
                             Column {
                                 Text(
-                                    text = "Sign in with Steam",
+                                    text = "Connect Steam",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                     ),
