@@ -149,7 +149,6 @@ class LibrarySyncViewModel(
         showSteamLoginDialogFlow,
         errorMessageFlow,
         showGogLoginDialogFlow,
-        showGogWebLoginDialogFlow,
         gogDiagnosticsFlow,
         eaSessionFlow,
         showEaLoginDialogFlow,
@@ -161,31 +160,40 @@ class LibrarySyncViewModel(
         ubisoftDiagnosticsFlow,
         ubisoftTwoFactorPendingFlow,
         ubisoftTwoFactorHintFlow,
+        showGogWebLoginDialogFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
-        val games = values[0] as List<Game>
-        val steamSession = values[1] as SteamSession?
-        val gogSession = values[2] as GogSession?
-        val destination = values[3] as AppDestination
-        val prefs = values[4] as UiPreferences
-        val selectedGameId = values[5] as String?
-        val isSyncingSteam = values[6] as Boolean
-        val isSyncingGog = values[7] as Boolean
-        val showSteamLogin = values[8] as Boolean
-        val errorMessage = values[9] as String?
-        val showGogLogin = values[10] as Boolean
-        val gogDiagnostics = values[11] as String?
-        val eaSession = values[12] as EaSession?
-        val showEaLogin = values[13] as Boolean
-        val isSyncingEa = values[14] as Boolean
-        val eaDiagnostics = values[15] as String?
-        val ubisoftSession = values[16] as UbisoftSession?
-        val showUbisoftLogin = values[17] as Boolean
-        val isSyncingUbisoft = values[18] as Boolean
-        val ubisoftDiagnostics = values[19] as String?
-        val ubisoftTwoFactorPending = values[20] as Boolean
-        val ubisoftTwoFactorHint = values[21] as String?
-        val showGogWebLogin = values[22] as Boolean
+        val games = values[0] as? List<Game> ?: emptyList()
+        val steamSession = values[1] as? SteamSession
+        val gogSession = values[2] as? GogSession
+        val destination = values[3] as? AppDestination ?: AppDestination.LIBRARY
+        val prefs = values[4] as? UiPreferences ?: UiPreferences(
+            selectedPlatforms = emptySet(),
+            sortOption = GameSortOption.RECENTLY_PLAYED,
+            viewMode = LibraryViewMode.CARDS,
+            searchQuery = "",
+            isSearchExpanded = false,
+            themeMode = ThemeMode.SYSTEM,
+            dynamicColor = true,
+        )
+        val selectedGameId = values[5] as? String
+        val isSyncingSteam = values[6] as? Boolean ?: false
+        val isSyncingGog = values[7] as? Boolean ?: false
+        val showSteamLogin = values[8] as? Boolean ?: false
+        val errorMessage = values[9] as? String
+        val showGogLogin = values[10] as? Boolean ?: false
+        val gogDiagnostics = values[11] as? String
+        val eaSession = values[12] as? EaSession
+        val showEaLogin = values[13] as? Boolean ?: false
+        val isSyncingEa = values[14] as? Boolean ?: false
+        val eaDiagnostics = values[15] as? String
+        val ubisoftSession = values[16] as? UbisoftSession
+        val showUbisoftLogin = values[17] as? Boolean ?: false
+        val isSyncingUbisoft = values[18] as? Boolean ?: false
+        val ubisoftDiagnostics = values[19] as? String
+        val ubisoftTwoFactorPending = values[20] as? Boolean ?: false
+        val ubisoftTwoFactorHint = values[21] as? String
+        val showGogWebLogin = values[22] as? Boolean ?: false
 
         buildUiState(
             games = games,
