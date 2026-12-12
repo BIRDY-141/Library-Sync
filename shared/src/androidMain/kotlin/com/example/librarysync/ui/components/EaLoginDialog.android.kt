@@ -2,6 +2,7 @@ package com.example.librarysync.ui.components
 
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -48,6 +49,10 @@ actual fun EaLoginDialog(
     onError: (String) -> Unit,
 ) {
     var finished by remember { mutableStateOf(false) }
+    // EA's juno login refuses this client with "Service limitations apply". So sign in on EA's
+    // normal web login first, then ask for the token with the session that page leaves behind.
+    var askedForToken by remember { mutableStateOf(false) }
+    var triedWebLoginUrl by remember { mutableStateOf(false) }
     val logLines = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
 
@@ -125,11 +130,39 @@ actual fun EaLoginDialog(
                                 override fun onPageFinished(view: WebView, url: String?) {
                                     log("loaded " + safeUrl(url))
                                     super.onPageFinished(view, url)
+                                    val current = url.orEmpty()
+                                    if (finished || current.startsWith("nucleus:", ignoreCase = true)) return
+                                    // If EA shows its refusal page again, say so in the log: that is
+                                    // the difference between our request and the account/region.
+                                    view.evaluateJavascript(
+                                        "(document.body&&document.body.innerText||'').indexOf('Service limitations')>=0?'refused':'ok'",
+                                    ) { result ->
+                                        if (result.contains("refused")) log("EA showed its limitations page here")
+                                    }
+                                    val host = runCatching { java.net.URI(current).host.orEmpty() }.getOrDefault("")
+                                    val onLoginPage = host.contains("signin.ea.com") ||
+                                        host.contains("accounts.ea.com") ||
+                                        current.contains("/login", ignoreCase = true)
+                                    if (!onLoginPage && host.endsWith("ea.com") && !askedForToken) {
+                                        // Signed in on EA's own pages: now ask for a token, silently.
+                                        askedForToken = true
+                                        log("signed in, asking for the token")
+                                        view.loadUrl(EA_TOKEN_URL)
+                                    }
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                    errorResponse: WebResourceResponse,
+                                ) {
+                                    log("HTTP " + errorResponse.statusCode + " " + safeUrl(request.url?.toString()))
+                                    super.onReceivedHttpError(view, request, errorResponse)
                                 }
                             }
 
-                            log("opening accounts.ea.com")
-                            loadUrl(EA_AUTH_URL)
+                            log("opening ea.com login")
+                            loadUrl(EA_LOGIN_URL)
                         }
                     },
                     onRelease = { it.destroy() },
@@ -157,6 +190,18 @@ actual fun EaLoginDialog(
     }
 }
 
+/** EA's ordinary web login, the page a person signs in on in a browser. */
+private const val EA_LOGIN_URL = "https://www.ea.com/login"
+
+/**
+ * The token request, made after the web login has left its session cookies behind. prompt=none
+ * asks EA to answer from that session instead of showing a login page again.
+ */
+private const val EA_TOKEN_URL =
+    "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token" +
+        "&redirect_uri=nucleus:rest&prompt=none&locale=en_US"
+
+/** The first page this dialog used to open directly; kept for the record, not used. */
 private const val EA_AUTH_URL =
     "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token" +
         "&redirect_uri=nucleus:rest&prompt=login&locale=en_US"

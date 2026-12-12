@@ -126,11 +126,37 @@ actual fun GogLoginDialog(
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
+                            // 0: storefront, 1: the login form, 2: the storefront's own Sign in
+                            // button. Cloudflare challenges a cold login.gog.com load, and the
+                            // storefront load is the route that already worked on his phone.
+                            var stage = 0
+                            var signedIn = false
+
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView, url: String?) {
                                     // Host and path only: a redirect here can carry a one-time code.
                                     log("loaded " + safeUrl(url))
                                     super.onPageFinished(view, url)
+                                    val current = url.orEmpty()
+                                    if (signedIn) return
+                                    if (current.contains("on_login_success") ||
+                                        current.contains("login_success")
+                                    ) {
+                                        signedIn = true
+                                    }
+                                    if (stage == 0 && current.contains("gog.com") &&
+                                        !current.contains("login.gog.com")
+                                    ) {
+                                        stage = 1
+                                        log("storefront loaded, opening the login form")
+                                        view.loadUrl(GOG_AUTH_URL)
+                                    } else if (stage == 2 && current.contains("gog.com") &&
+                                        !current.contains("login.gog.com")
+                                    ) {
+                                        stage = 3
+                                        log("clicking the storefront sign-in button")
+                                        view.evaluateJavascript(GOG_CLICK_SIGN_IN_JS, null)
+                                    }
                                 }
 
                                 override fun onReceivedError(
@@ -154,6 +180,16 @@ actual fun GogLoginDialog(
                                         "HTTP " + errorResponse.statusCode + " " +
                                             safeUrl(request.url?.toString()),
                                     )
+                                    val host = request.url?.host.orEmpty()
+                                    if (errorResponse.statusCode in 400..499 &&
+                                        host.contains("login.gog.com") && stage == 1
+                                    ) {
+                                        // Cloudflare shut the cold form out; go through the
+                                        // storefront's own sign-in button instead.
+                                        stage = 2
+                                        log("login form was challenged, trying the storefront button")
+                                        view.loadUrl(GOG_STOREFRONT_URL)
+                                    }
                                     super.onReceivedHttpError(view, request, errorResponse)
                                 }
                             }
@@ -168,8 +204,8 @@ actual fun GogLoginDialog(
                                 }
                             }
 
-                            log("opening the GOG login form")
-                            loadUrl(GOG_AUTH_URL)
+                            log("opening gog.com")
+                            loadUrl(GOG_STOREFRONT_URL)
                             webView = this
                         }
                     },
@@ -218,6 +254,18 @@ actual fun GogLoginDialog(
 private const val GOG_AUTH_URL =
     "https://login.gog.com/auth?client_id=46755278331571209&response_type=code" +
         "&redirect_uri=https%3A%2F%2Fwww.gog.com%2Fon_login_success%3FreturnTo%3D%2Fen%2F"
+
+private const val GOG_STOREFRONT_URL = "https://www.gog.com/en/"
+
+/**
+ * Clicks the storefront's own sign-in control. The storefront opens its login with the referrer
+ * and clearance cookies it already holds, which is the route that worked on his phone.
+ */
+private const val GOG_CLICK_SIGN_IN_JS =
+    "(function(){var els=[].slice.call(document.querySelectorAll('a,button'));" +
+        "var t=els.filter(function(e){var s=(e.innerText||e.textContent||'').trim().toLowerCase();" +
+        "return s==='sign in'||s==='log in'||s==='login';});" +
+        "if(t.length){t[0].click();return 'clicked';}return 'not found';})()"
 
 private const val CHROME_MOBILE_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
