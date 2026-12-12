@@ -306,18 +306,29 @@ class UbisoftRepository(
             }
         }
         cards?.let { walk(it) }
-        pairs.joinToString(",").take(140).ifBlank { "no named stats" }
+        val named = pairs.joinToString(",").take(140).ifBlank { "no named stats" }
+        // The raw start of the list, so a shape that is neither named pairs nor a map is visible
+        // rather than another round of guessing.
+        val raw = cards?.toString().orEmpty().replace("\n", " ").take(160)
+        named + " raw " + raw
     }.getOrDefault("unreadable")
 
     /** Recorded once per sync: what the statscard answered, for the status line. */
     private var playtimeNote: String? = null
 
     private suspend fun fetchGamesPlayed(session: UbisoftSession): Map<String, String> {
-        val response = client.get("https://public-ubiservices.ubi.com/v1/profiles/me/gamesplayed") {
-            sessionHeaders(session, "en-US")
+        // The profile id is what profile endpoints want; "me" is tried second because it works on
+        // some of them and costs one call.
+        val ids = listOfNotNull(session.profileId.takeIf { it.isNotBlank() }, "me").distinct()
+        for (id in ids) {
+            val response = client.get("https://public-ubiservices.ubi.com/v1/profiles/$id/gamesplayed") {
+                sessionHeaders(session, "en-US")
+            }
+            if (!response.status.isSuccess()) continue
+            val played = parseGamesPlayed(response.bodyAsText())
+            if (played.isNotEmpty()) return played
         }
-        if (!response.status.isSuccess()) return emptyMap()
-        return parseGamesPlayed(response.bodyAsText())
+        return emptyMap()
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.sessionHeaders(
