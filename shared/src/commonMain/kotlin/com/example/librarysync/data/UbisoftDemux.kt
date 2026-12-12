@@ -134,8 +134,17 @@ internal fun readLength(bytes: ByteArray, offset: Int = 0): Int =
  * Returns product id to unlocked count. An empty result means the socket refused or answered with
  * nothing; callers keep the rest of the Ubisoft card working in that case.
  */
+/**
+ * What the achievement read managed to do. [steps] is for the diagnostics line: which stage was
+ * reached, never a ticket or a token.
+ */
+data class UbisoftAchievementRead(
+    val counts: Map<String, Int> = emptyMap(),
+    val steps: String = "",
+)
+
 expect suspend fun fetchUbisoftUnlockedAchievements(
     ticket: String,
     userId: String,
     productIds: List<String>,
-): Map<String, Int>
+): UbisoftAchievementRead

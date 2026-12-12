@@ -134,13 +134,15 @@ class UbisoftRepository(
         val played = runCatching { fetchGamesPlayed(session) }.getOrDefault(emptyMap())
         // Achievements come from the launcher's socket service, not HTTP. If it refuses, the rest
         // of the card is unaffected and the rows simply carry no achievement count.
-        val unlockedAchievements = runCatching {
+        val achievementRead = runCatching {
             fetchUbisoftUnlockedAchievements(session.ticket, session.userId, games.map { it.spaceId })
-        }.getOrDefault(emptyMap())
+        }.getOrDefault(UbisoftAchievementRead(steps = "call failed"))
+        val unlockedAchievements = achievementRead.counts
         lastSyncDiagnostics = "entitlements " + entitlements.size +
             ", spaces " + spaceIds.size + ", games " + games.size +
             ", played " + played.size +
-            ", achievements " + unlockedAchievements.size
+            ", achievements " + unlockedAchievements.size +
+            " (" + achievementRead.steps + ")"
 
         games.map { game ->
             val playtime = runCatching { fetchPlaytime(session, game.spaceId) }.getOrNull()

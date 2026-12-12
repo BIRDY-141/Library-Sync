@@ -9,4 +9,4 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
     ticket: String,
     userId: String,
     productIds: List<String>,
-): Map<String, Int> = emptyMap()
+): UbisoftAchievementRead = UbisoftAchievementRead(steps = "not supported on iOS")

@@ -23,14 +23,18 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
     ticket: String,
     userId: String,
     productIds: List<String>,
-): Map<String, Int> = withContext(Dispatchers.IO) {
-    if (ticket.isBlank() || userId.isBlank() || productIds.isEmpty()) return@withContext emptyMap()
+): UbisoftAchievementRead = withContext(Dispatchers.IO) {
+    if (ticket.isBlank() || userId.isBlank() || productIds.isEmpty()) {
+        return@withContext UbisoftAchievementRead(steps = "no session")
+    }
+    var steps = "start"
     var socket: SSLSocket? = null
     try {
         socket = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket() as SSLSocket
         socket.connect(InetSocketAddress(HOST, PORT), CONNECT_TIMEOUT_MS)
         socket.soTimeout = READ_TIMEOUT_MS
         socket.startHandshake()
+        steps = "tls ok"
         val input = DataInputStream(socket.inputStream)
         val output: OutputStream = socket.outputStream
 
@@ -48,8 +52,11 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
             .toByteArray()
         requestId++
         val socketAuthRsp = request(output, input, socketAuth, expectPush = false)
-            ?: return@withContext emptyMap()
-        if (!authenticated(socketAuthRsp)) return@withContext emptyMap()
+            ?: return@withContext UbisoftAchievementRead(steps = steps + ", auth no answer")
+        if (!authenticated(socketAuthRsp)) {
+            return@withContext UbisoftAchievementRead(steps = steps + ", auth refused")
+        }
+        steps += ", authed"
 
         // 2. Open the achievement connection.
         val openReq = ProtoWriter()
@@ -57,8 +64,11 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
             .message(3, ProtoWriter().string(2, SERVICE_NAME))
             .toByteArray()
         requestId++
-        val openRsp = request(output, input, openReq, expectPush = false) ?: return@withContext emptyMap()
-        val connectionId = readConnectionId(openRsp) ?: return@withContext emptyMap()
+        val openRsp = request(output, input, openReq, expectPush = false)
+            ?: return@withContext UbisoftAchievementRead(steps = steps + ", open no answer")
+        val connectionId = readConnectionId(openRsp)
+            ?: return@withContext UbisoftAchievementRead(steps = steps + ", open refused")
+        steps += ", connection " + connectionId
 
         // 3. Authenticate that connection with the account ticket.
         val authReq = ProtoWriter()
@@ -67,8 +77,11 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
             .toByteArray()
         requestId++
         val authRsp = request(output, input, authReq, expectPush = true, connectionId = connectionId)
-            ?: return@withContext emptyMap()
-        if (!authenticated(authRsp)) return@withContext emptyMap()
+            ?: return@withContext UbisoftAchievementRead(steps = steps + ", service auth no answer")
+        if (!authenticated(authRsp)) {
+            return@withContext UbisoftAchievementRead(steps = steps + ", service auth refused")
+        }
+        steps += ", service authed"
 
         // 4. Ask per product.
         val counts = mutableMapOf<String, Int>()
@@ -88,9 +101,9 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
             val rsp = request(output, input, req, expectPush = true, connectionId = connectionId) ?: break
             counts[productId] = countUnlocked(rsp)
         }
-        counts
+        UbisoftAchievementRead(counts = counts, steps = steps + ", read " + counts.size)
     } catch (throwable: Throwable) {
-        emptyMap()
+        UbisoftAchievementRead(steps = steps + ", error " + (throwable::class.simpleName ?: "unknown"))
     } finally {
         runCatching { socket?.close() }
     }
