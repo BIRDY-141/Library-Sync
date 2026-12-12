@@ -134,6 +134,7 @@ class UbisoftRepository(
         val games = if (spaceIds.isEmpty()) emptyList() else fetchOwnedGames(session, spaceIds)
         val played = runCatching { fetchGamesPlayed(session) }.getOrDefault(emptyMap())
         playtimeNote = null
+        refreshNote = null
         // Achievements come from the launcher's socket service, not HTTP. If it refuses, the rest
         // of the card is unaffected and the rows simply carry no achievement count.
         // The socket service drops an authenticate from a ticket it will not accept, and a
@@ -171,6 +172,7 @@ class UbisoftRepository(
             )
         }
         playtimeNote?.let { note -> lastSyncDiagnostics = lastSyncDiagnostics + "; " + note }
+        refreshNote?.let { note -> lastSyncDiagnostics = lastSyncDiagnostics + "; " + note }
         built
     }
 
@@ -220,11 +222,26 @@ class UbisoftRepository(
             contentType(ContentType.Application.Json)
             setBody("{\"rememberMe\":true}")
         }
-        if (!response.status.isSuccess()) return session.ticket
-        val root = parseObject(response.bodyAsText()) ?: return session.ticket
+        val body = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            refreshNote = "refresh HTTP " + response.status.value + " kept old ticket"
+            return session.ticket
+        }
+        val root = parseObject(body) ?: run {
+            refreshNote = "refresh answered unparsable, kept old ticket"
+            return session.ticket
+        }
         val fresh = root.string("ticket")
+        refreshNote = if (fresh.isBlank()) {
+            "refresh gave no ticket, kept old"
+        } else {
+            "refreshed ticket " + fresh.length + " chars"
+        }
         return fresh.ifBlank { session.ticket }
     }
+
+    /** What the ticket refresh did, for the status line. */
+    private var refreshNote: String? = null
 
     /**
      * Playtime in minutes, or null when Ubisoft says it has no stats for the game.
@@ -248,7 +265,8 @@ class UbisoftRepository(
             if (playtimeNote == null) {
                 playtimeNote = "statscard " + response.status.value + " as " +
                     (if (id == "me") "me" else "profile") +
-                    " fields " + describeFields(body)
+                    " fields " + describeFields(body) +
+                    " stats [" + describeStats(body) + "]"
             }
             if (!response.status.isSuccess()) continue
             val minutes = parseStatscardMinutes(body) ?: parsePlaytimeMinutes(body)
@@ -265,6 +283,31 @@ class UbisoftRepository(
         val root = json.parseToJsonElement(body).jsonObject
         root.keys.joinToString(",").take(80).ifBlank { "none" }
     }.getOrDefault("unparsable")
+
+    /**
+     * The stat names and values the card carries, so a playtime that is not called "playtime"
+     * can be seen rather than guessed at.
+     */
+    private fun describeStats(body: String): String = runCatching {
+        val root = json.parseToJsonElement(body).jsonObject
+        val cards = root.entries.firstOrNull { it.key.equals("Statscards", ignoreCase = true) }?.value
+        val pairs = mutableListOf<String>()
+        fun walk(element: kotlinx.serialization.json.JsonElement) {
+            when (element) {
+                is JsonObject -> {
+                    val name = element["name"]?.jsonPrimitive?.contentOrNull
+                        ?: element["label"]?.jsonPrimitive?.contentOrNull
+                    val value = element["value"]?.jsonPrimitive?.contentOrNull
+                    if (name != null && value != null && pairs.size < 8) pairs += name + "=" + value
+                    element.values.forEach { walk(it) }
+                }
+                is JsonArray -> element.forEach { walk(it) }
+                else -> Unit
+            }
+        }
+        cards?.let { walk(it) }
+        pairs.joinToString(",").take(140).ifBlank { "no named stats" }
+    }.getOrDefault("unreadable")
 
     /** Recorded once per sync: what the statscard answered, for the status line. */
     private var playtimeNote: String? = null
