@@ -60,6 +60,8 @@ class SteamArtLookup(
             // Steam throttles a burst of searches, so the next one waits a beat.
             delay(SEARCH_SPACING_MS)
         }
+        // Nothing matched: the card keeps its placeholder and the status line names the game.
+        // A delisted title (Steam no longer indexes it) stays a placeholder on purpose.
         return null
     }
 

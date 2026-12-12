@@ -39,6 +39,23 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
         val output: OutputStream = socket.outputStream
 
         var requestId = 1
+        // 0. Version handshake. Probed against the live service: an authenticate sent first is
+        // answered by the service closing the socket, with no error and no reply. The patch-info
+        // request answers the protocol version it wants, and pushing that version back makes the
+        // next request answerable. The version is taken from the server, so it cannot go stale.
+        val patchReq = ProtoWriter()
+            .uint(1, requestId.toLong())
+            .message(5, ProtoWriter().string(1, PATCH_TRACK).uint(2, 0))
+            .toByteArray()
+        requestId++
+        val patchRsp = request(output, input, patchReq, expectPush = false)
+            ?: return@withContext UbisoftAchievementRead(steps = steps + ", patch no answer")
+        val version = readPatchVersion(patchRsp)
+            ?: return@withContext UbisoftAchievementRead(steps = steps + ", patch refused")
+        output.write(frame(ProtoWriter().message(2, ProtoWriter().uint(1, version.toLong())).toByteArray()))
+        output.flush()
+        steps = "patch " + version
+
         // 1. Authenticate the socket itself. The service closes the connection without this.
         val socketAuth = ProtoWriter()
             .uint(1, requestId.toLong())
@@ -83,16 +100,55 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
         }
         steps += ", service authed"
 
-        // 4. Ask per product.
+        // 4. The ownership service names each product's achievements sync id. The achievement
+        // service asked by product id or by space id answers an empty list with no error, so this
+        // is the only id it will answer for.
+        val syncIds = mutableMapOf<String, String>()
+        var ownershipNote = "ownership not read"
+        run {
+            val openReq = ProtoWriter()
+                .uint(1, requestId.toLong())
+                .message(3, ProtoWriter().string(2, OWNERSHIP_SERVICE))
+                .toByteArray()
+            requestId++
+            val openRsp = request(output, input, openReq, expectPush = false)
+            val ownershipConnection = openRsp?.let { readConnectionId(it) }
+            if (ownershipConnection == null) {
+                ownershipNote = "ownership refused"
+            } else {
+                val ownershipAuth = ProtoWriter()
+                    .uint(1, requestId.toLong())
+                    .message(2, ProtoWriter().string(1, ticket))
+                    .toByteArray()
+                requestId++
+                request(output, input, ownershipAuth, expectPush = true, connectionId = ownershipConnection)
+                val initReq = ProtoWriter()
+                    .uint(1, requestId.toLong())
+                    .message(3, ProtoWriter().uint(3, 1))
+                    .toByteArray()
+                requestId++
+                val initRsp = request(output, input, initReq, expectPush = true, connectionId = ownershipConnection)
+                if (initRsp == null) {
+                    ownershipNote = "ownership no answer"
+                } else {
+                    syncIds.putAll(readSyncIds(initRsp))
+                    ownershipNote = "sync ids " + syncIds.size
+                }
+            }
+        }
+        steps += ", " + ownershipNote
+
+        // 5. Ask per product, by its sync id when the ownership service named one.
         val counts = mutableMapOf<String, Int>()
         for (productId in productIds.take(MAX_PRODUCTS)) {
+            val askId = syncIds[productId] ?: productId
             val req = ProtoWriter()
                 .uint(1, requestId.toLong())
                 .message(
                     3,
                     ProtoWriter()
                         .string(1, userId)
-                        .message(2, ProtoWriter().string(1, productId).string(2, "PC")),
+                        .message(2, ProtoWriter().string(1, askId).string(2, "PC")),
                 )
                 .toByteArray()
             requestId++
@@ -112,6 +168,8 @@ actual suspend fun fetchUbisoftUnlockedAchievements(
 private const val HOST = "dmx.upc.ubisoft.com"
 private const val PORT = 443
 private const val SERVICE_NAME = "ach_frontend"
+private const val OWNERSHIP_SERVICE = "ownership_service"
+private const val PATCH_TRACK = "DEFAULT"
 private const val CONNECT_TIMEOUT_MS = 8000
 private const val READ_TIMEOUT_MS = 10000
 
@@ -188,6 +246,42 @@ private fun authenticated(rspBody: ByteArray): Boolean {
     val success = ProtoReader(authRsp).fields().firstOrNull { it.field == 1 }?.payload as? Long ?: 0L
     return success == 1L
 }
+
+/** The protocol version the service named in GetPatchInfoRsp, or null when it refused. */
+private fun readPatchVersion(rspBody: ByteArray): Int? {
+    val rsp = ProtoReader(rspBody).fields().firstOrNull { it.field == 5 }?.payload as? ByteArray ?: return null
+    val fields = ProtoReader(rsp).fields()
+    val success = fields.firstOrNull { it.field == 1 }?.payload as? Long ?: 0L
+    if (success == 0L) return null
+    return (fields.firstOrNull { it.field == 5 }?.payload as? Long)?.toInt()
+}
+
+/**
+ * product id -> achievements sync id, out of the ownership service's InitializeRsp. Each owned
+ * game carries its configuration block, and the sync id is the `uplay.achievements_sync_id` line
+ * in it (for example `ACK` for Assassin's Creed Valhalla).
+ */
+private fun readSyncIds(rspBody: ByteArray): Map<String, String> {
+    val out = mutableMapOf<String, String>()
+    val serviceRsp = ProtoReader(rspBody).fields().firstOrNull { it.field == 3 }?.payload as? ByteArray
+        ?: return out
+    val initialize = ProtoReader(serviceRsp).fields().firstOrNull { it.field == 2 }?.payload as? ByteArray
+        ?: return out
+    val owned = ProtoReader(initialize).fields().firstOrNull { it.field == 1 }?.payload as? ByteArray
+        ?: return out
+    for (game in ProtoReader(owned).fields().filter { it.field == 1 }) {
+        val body = game.payload as? ByteArray ?: continue
+        val fields = ProtoReader(body).fields()
+        val productId = (fields.firstOrNull { it.field == 1 }?.payload as? Long)?.toString() ?: continue
+        val configuration = (fields.firstOrNull { it.field == 17 }?.payload as? ByteArray)?.decodeToString()
+            ?: continue
+        val syncId = SYNC_ID_PATTERN.find(configuration)?.groupValues?.getOrNull(1)?.trim()
+        if (!syncId.isNullOrBlank()) out[productId] = syncId
+    }
+    return out
+}
+
+private val SYNC_ID_PATTERN = Regex("achievements_sync_id\\s*:\\s*([A-Za-z0-9_-]+)")
 
 /** Counts achievements that carry an unlock timestamp. */
 private fun countUnlocked(rspBody: ByteArray): Int {
