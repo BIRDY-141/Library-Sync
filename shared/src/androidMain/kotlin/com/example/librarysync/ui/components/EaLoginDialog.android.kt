@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -47,9 +48,26 @@ import androidx.compose.ui.window.DialogProperties
 actual fun EaLoginDialog(
     onDismiss: () -> Unit,
     onEaSignedIn: (accessToken: String) -> Unit,
+    onEaCode: (code: String, clientId: String, clientSecret: String) -> Unit,
     onError: (String) -> Unit,
 ) {
     var finished by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val clientIdentity = remember {
+        runCatching {
+            context.assets.open("secrets.properties").bufferedReader().useLines { lines ->
+                val map = lines.mapNotNull { line ->
+                    val trimmed = line.trim()
+                    if (trimmed.isEmpty() || trimmed.startsWith("#") || !trimmed.contains("=")) {
+                        null
+                    } else {
+                        trimmed.substringBefore("=") to trimmed.substringAfter("=")
+                    }
+                }.toMap()
+                (map["ea.client.id"].orEmpty() to map["ea.client.secret"].orEmpty())
+            }
+        }.getOrDefault("" to "")
+    }
     // EA's juno login refuses this client with "Service limitations apply". So sign in on EA's
     // normal web login first, then ask for the token with the session that page leaves behind.
     var askedForToken by remember { mutableStateOf(false) }
@@ -110,6 +128,18 @@ actual fun EaLoginDialog(
                                     request: WebResourceRequest,
                                 ): Boolean {
                                     val url = request.url?.toString().orEmpty()
+                                    if (url.startsWith("qrc:", ignoreCase = true)) {
+                                        val code = Regex("code=([^&]+)").find(url)?.groupValues?.get(1)
+                                        if (code != null) {
+                                            log("authorization code received")
+                                            finished = true
+                                            onEaCode(code, clientIdentity.first, clientIdentity.second)
+                                        } else {
+                                            log("EA redirect arrived without a code")
+                                            onError("EA returned without a code. Try signing in again.")
+                                        }
+                                        return true
+                                    }
                                     if (url.startsWith("nucleus:rest", ignoreCase = true)) {
                                         val token = tokenFromRedirect(url)
                                         if (token != null) {
@@ -161,7 +191,7 @@ actual fun EaLoginDialog(
                             }
 
                             log("opening EA sign-in")
-                            loadUrl(EA_AUTH_URL)
+                            loadUrl(EA_PC_AUTH_URL)
                         }
                     },
                     onRelease = { it.destroy() },
@@ -190,6 +220,11 @@ actual fun EaLoginDialog(
         }
     }
 }
+
+/** The PC client's login: the one EA still serves an outside app. */
+private const val EA_PC_AUTH_URL =
+    "https://accounts.ea.com/connect/auth?response_type=code&client_id=JUNO_PC_CLIENT" +
+        "&redirect_uri=qrc:///html/login_successful.html&display=junoClient/login&locale=en_US"
 
 /** EA's ordinary web login, the page a person signs in on in a browser. */
 private const val EA_LOGIN_URL = "https://www.ea.com/login"

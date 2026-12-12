@@ -10,5 +10,6 @@ import androidx.compose.runtime.Composable
 expect fun EaLoginDialog(
     onDismiss: () -> Unit,
     onEaSignedIn: (accessToken: String) -> Unit,
+    onEaCode: (code: String, clientId: String, clientSecret: String) -> Unit,
     onError: (String) -> Unit,
 )

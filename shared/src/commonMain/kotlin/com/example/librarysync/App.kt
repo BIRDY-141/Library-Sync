@@ -134,6 +134,7 @@ fun App() {
                     EaLoginDialog(
                         onDismiss = viewModel::dismissEaLogin,
                         onEaSignedIn = viewModel::completeEaLogin,
+                        onEaCode = viewModel::completeEaCode,
                         onError = viewModel::reportSteamLoginError,
                     )
                 }
