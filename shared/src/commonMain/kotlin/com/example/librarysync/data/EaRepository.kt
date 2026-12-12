@@ -112,11 +112,85 @@ class EaRepository(
         val slugs = items.map { it.slug }.filter { it.isNotBlank() }.distinct()
         val playtime = runCatching { fetchPlaytime(token, slugs) }.getOrDefault(emptyMap())
         slugByGameId.clear()
-        items.mapNotNull { row ->
+        val built = items.mapNotNull { row ->
             val game = row.toGame(existingFavorites, playtime[row.slug], coverCache[row.slug])
             if (game != null && row.slug.isNotBlank()) slugByGameId[game.id] = row.slug
             game
         }
+        // Achievements: one offers call names each game's achievement set, one call per set says
+        // how many are earned. Its own runCatching, so a refusal here only costs the counts.
+        val withAchievements = runCatching {
+            attachAchievements(token, session.personaId, built)
+        }.getOrDefault(built)
+        val counted = withAchievements.count { it.totalAchievementsOverride != null }
+        if (counted > 0) {
+            lastSyncDiagnostics = lastSyncDiagnostics + ", achievements on " + counted + " games"
+        }
+        withAchievements
+    }
+
+    /**
+     * Reads each game's achievement counts.
+     *
+     * EA's own client does it in two steps: the offers query names the game's achievement set
+     * (`achievementSetOverride`), and the achievements query answers that set for the player
+     * (`playerPsd`, the persona id). The answer carries every achievement with `awardCount`, so
+     * the earned count and the total are both real numbers rather than estimates.
+     */
+    private suspend fun attachAchievements(
+        token: String,
+        personaPsd: String,
+        games: List<Game>,
+    ): List<Game> {
+        if (personaPsd.isBlank() || games.isEmpty()) return games
+        val offerIds = games.map { it.id.removePrefix("ea-") }.filter { it.isNotBlank() }
+        val sets = fetchAchievementSets(token, offerIds)
+        if (sets.isEmpty()) return games
+        val counts = fetchAchievementCounts(token, sets.values.toList(), personaPsd)
+        if (counts.isEmpty()) return games
+        return games.map { game ->
+            val set = sets[game.id.removePrefix("ea-")] ?: return@map game
+            val count = counts[set] ?: return@map game
+            game.copy(
+                unlockedAchievementsOverride = count.first,
+                totalAchievementsOverride = count.second,
+            )
+        }
+    }
+
+    /** offer id -> achievement set id, from legacyOffers. */
+    suspend fun fetchAchievementSets(token: String, offerIds: List<String>): Map<String, String> {
+        if (offerIds.isEmpty()) return emptyMap()
+        val out = mutableMapOf<String, String>()
+        for (chunk in offerIds.distinct().chunked(50)) {
+            val ids = chunk.joinToString(",", "[", "]") { "\"" + it.replace("\"", "") + "\"" }
+            val query = "query{legacyOffers(offerIds:" + ids +
+                ",locale:\"DEFAULT\"){offerId:id achievementSetOverride}}"
+            val response = graphql(token, query)
+            if (response.status.value !in 200..299) continue
+            out.putAll(parseAchievementSets(response.bodyAsText()))
+        }
+        return out
+    }
+
+    /** achievement set id -> (earned, total). */
+    suspend fun fetchAchievementCounts(
+        token: String,
+        setIds: List<String>,
+        personaPsd: String,
+    ): Map<String, Pair<Int, Int>> {
+        if (setIds.isEmpty() || personaPsd.isBlank()) return emptyMap()
+        val out = mutableMapOf<String, Pair<Int, Int>>()
+        val psd = personaPsd.replace("\"", "")
+        for (chunk in setIds.distinct().chunked(10)) {
+            val ids = chunk.joinToString(",", "[", "]") { "\"" + it.replace("\"", "") + "\"" }
+            val query = "query{achievements(achievementSetIds:" + ids +
+                ",playerPsd:\"" + psd + "\",showHidden:true){id achievements{id name awardCount date}}}"
+            val response = graphql(token, query)
+            if (response.status.value !in 200..299) continue
+            out.putAll(parseAchievementCounts(response.bodyAsText()))
+        }
+        return out
     }
 
     /** game id -> slug for the last library read, so art can be fetched after the games show. */
@@ -335,6 +409,45 @@ class EaRepository(
                 displayName = name.ifBlank { "EA player" },
                 avatarUrl = avatar,
             )
+        }
+
+        /** offer id -> achievement set id, out of legacyOffers. */
+        fun parseAchievementSets(body: String): Map<String, String> {
+            val root = runCatching {
+                Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
+            }.getOrNull() ?: return emptyMap()
+            val data = root["data"] as? JsonObject ?: return emptyMap()
+            val offers = data["legacyOffers"] as? JsonArray ?: return emptyMap()
+            val out = mutableMapOf<String, String>()
+            for (element in offers) {
+                val offer = element as? JsonObject ?: continue
+                val id = offer.string("offerId")
+                val set = offer.string("achievementSetOverride")
+                if (id.isNotBlank() && set.isNotBlank()) out[id] = set
+            }
+            return out
+        }
+
+        /** set id -> (earned, total): `awardCount` is 1 on an earned achievement. */
+        fun parseAchievementCounts(body: String): Map<String, Pair<Int, Int>> {
+            val root = runCatching {
+                Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
+            }.getOrNull() ?: return emptyMap()
+            val data = root["data"] as? JsonObject ?: return emptyMap()
+            val sets = data["achievements"] as? JsonArray ?: return emptyMap()
+            val out = mutableMapOf<String, Pair<Int, Int>>()
+            for (element in sets) {
+                val set = element as? JsonObject ?: continue
+                val id = set.string("id")
+                val list = set["achievements"] as? JsonArray ?: continue
+                var earned = 0
+                for (entry in list) {
+                    val achievement = entry as? JsonObject ?: continue
+                    if (achievement.string("awardCount") == "1") earned++
+                }
+                if (id.isNotBlank()) out[id] = earned to list.size
+            }
+            return out
         }
 
         /** One row per owned game, from me.ownedGameProducts.items. */

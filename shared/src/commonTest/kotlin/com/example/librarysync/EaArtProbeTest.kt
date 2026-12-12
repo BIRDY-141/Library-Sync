@@ -112,3 +112,33 @@ class EaGraphqlErrorTest {
         assertTrue(EaRepository.suggestedFields("no hint here").isEmpty())
     }
 }
+
+/** EA achievements come from the offers query and the achievements query, in that order. */
+class EaAchievementParsingTest {
+
+    @Test
+    fun offerToSetAndSetToCounts() {
+        val offers = """
+            {"data":{"legacyOffers":[
+              {"offerId":"Origin.OFR.50.0001234","achievementSetOverride":"7841"},
+              {"offerId":"Origin.OFR.50.0005678","achievementSetOverride":null}
+            ]}}
+        """.trimIndent()
+        assertEquals(
+            mapOf("Origin.OFR.50.0001234" to "7841"),
+            EaRepository.parseAchievementSets(offers),
+        )
+        val counts = """
+            {"data":{"achievements":[
+              {"id":"7841","achievements":[
+                {"id":"1","name":"First","awardCount":1,"date":"2024-01-01"},
+                {"id":"2","name":"Second","awardCount":0,"date":null},
+                {"id":"3","name":"Third","awardCount":1,"date":"2024-02-02"}
+              ]}
+            ]}}
+        """.trimIndent()
+        assertEquals(mapOf("7841" to (2 to 3)), EaRepository.parseAchievementCounts(counts))
+        assertTrue(EaRepository.parseAchievementSets("{}").isEmpty())
+        assertTrue(EaRepository.parseAchievementCounts("""{"errors":[{"message":"x"}]}""").isEmpty())
+    }
+}
