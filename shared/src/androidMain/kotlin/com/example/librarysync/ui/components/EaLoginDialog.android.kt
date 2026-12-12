@@ -178,9 +178,12 @@ actual fun EaLoginDialog(
                                 }
                             }
 
-                            log("opening EA's login page")
+                            log("opening EA's sign-in page")
+                            // EA's real sign-in surface: HTTP 200, and the HTML carries the email
+                            // and password inputs. www.ea.com/login is a dead address that answers
+                            // a 404 page, which is what the first experiment build opened.
                             loadUrl(
-                                "https://www.ea.com/login",
+                                "https://myaccount.ea.com/cp-ui/security/index",
                                 mapOf(
                                     "Accept-Language" to "en-US,en;q=0.9",
                                     "Sec-CH-UA" to EA_CHROME_SEC_CH_UA,
