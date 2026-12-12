@@ -129,6 +129,15 @@ actual fun GogLoginDialog(
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView, url: String?) {
                                     log("loaded " + shorten(url))
+                                    // The storefront opens its login in a modal. Open it for the
+                                    // user instead of making them find the SIGN IN button.
+                                    if (url != null && url.contains("gog.com") && !url.contains("login.gog.com")) {
+                                        view.evaluateJavascript(GOG_AUTO_OPEN_LOGIN_JS, null)
+                                        log("auto-opening the login form")
+                                        view.postDelayed({
+                                            view.evaluateJavascript(GOG_AUTO_OPEN_LOGIN_JS, null)
+                                        }, 2_500)
+                                    }
                                     super.onPageFinished(view, url)
                                 }
 
@@ -202,6 +211,49 @@ actual fun GogLoginDialog(
         }
     }
 }
+
+/**
+ * Opens GOG's login modal on the storefront, which is the page that renders properly.
+ *
+ * Verified against the live site in Chrome: the SIGN IN button is a plain button whose text is
+ * "SIGN IN"; clicking it loads an iframe from login.gog.com/auth that renders the form with the
+ * social buttons and the email/password fields. The cookie-consent dialog has to be dismissed
+ * first or it sits over the page and swallows the click, so this does that too, and retries for a
+ * few seconds in case the menu has not finished rendering.
+ */
+private const val GOG_AUTO_OPEN_LOGIN_JS = """
+(function () {
+  function textOf(e) { return ((e && e.innerText) || "").trim().toLowerCase(); }
+  function acceptConsent() {
+    var b = [].slice.call(document.querySelectorAll("button, a")).filter(function (e) {
+      return textOf(e).indexOf("allow all") >= 0;
+    })[0];
+    if (b) { b.click(); return true; }
+    return false;
+  }
+  function loginVisible() {
+    var f = [].slice.call(document.querySelectorAll("iframe")).filter(function (x) {
+      return (x.src || "").indexOf("login.gog.com/auth") === 0;
+    })[0];
+    return !!(f && f.getBoundingClientRect().width > 100);
+  }
+  function clickSignIn() {
+    var b = [].slice.call(document.querySelectorAll("button")).filter(function (e) {
+      return textOf(e) === "sign in";
+    })[0];
+    if (b) { b.click(); return true; }
+    return false;
+  }
+  var tries = 0;
+  var timer = setInterval(function () {
+    tries++;
+    acceptConsent();
+    var opened = clickSignIn();
+    if (loginVisible() || tries > 12) { clearInterval(timer); }
+  }, 700);
+  return "auto-open started";
+})()
+"""
 
 private const val CHROME_MOBILE_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
