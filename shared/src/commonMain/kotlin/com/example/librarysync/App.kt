@@ -135,7 +135,7 @@ fun App() {
                         onDismiss = viewModel::dismissEaLogin,
                         onEaSignedIn = viewModel::completeEaLogin,
                         onEaCode = viewModel::completeEaCode,
-                        onError = viewModel::reportSteamLoginError,
+                        onError = viewModel::reportEaLoginError,
                     )
                 }
 
@@ -153,7 +153,7 @@ fun App() {
                     GogWebLoginDialog(
                         onDismiss = viewModel::dismissGogWebLogin,
                         onGogSignedIn = viewModel::completeGogLogin,
-                        onError = viewModel::reportSteamLoginError,
+                        onError = viewModel::reportGogWebLoginError,
                     )
                 }
 

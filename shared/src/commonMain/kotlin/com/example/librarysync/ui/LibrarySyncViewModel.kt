@@ -500,6 +500,25 @@ class LibrarySyncViewModel(
         errorMessageFlow.value = message
     }
 
+    /**
+     * A sign-in view that could not finish. It closes the view it came from, because an error
+     * posted to the screen behind an open dialog is invisible: that is what made Done look dead.
+     */
+    fun reportGogWebLoginError(message: String) {
+        showGogWebLoginDialogFlow.value = false
+        errorMessageFlow.value = message
+    }
+
+    fun reportEaLoginError(message: String) {
+        showEaLoginDialogFlow.value = false
+        errorMessageFlow.value = message
+    }
+
+    fun reportUbisoftLoginError(message: String) {
+        showUbisoftLoginDialogFlow.value = false
+        errorMessageFlow.value = message
+    }
+
     fun openEaLogin() {
         errorMessageFlow.value = null
         showEaLoginDialogFlow.value = true

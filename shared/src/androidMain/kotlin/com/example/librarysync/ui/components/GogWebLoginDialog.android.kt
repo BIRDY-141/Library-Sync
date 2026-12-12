@@ -8,6 +8,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import com.example.librarysync.data.gogSessionCookiePresent
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ actual fun GogWebLoginDialog(
     onError: (String) -> Unit,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var statusText by remember { mutableStateOf<String?>(null) }
     val logLines = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
 
@@ -88,15 +90,48 @@ actual fun GogWebLoginDialog(
                     // Sign in on the page, then tap Done: that is the completion path.
                     TextButton(
                         onClick = {
+                            // Cookies set in the view are not readable until they are flushed.
+                            CookieManager.getInstance().flush()
                             val cookies = collectGogCookies()
-                            if (cookies.isBlank()) {
-                                onError("No GOG session found yet. Finish signing in, then tap Done.")
+                            if (!gogSessionCookiePresent(cookies)) {
+                                val others = if (cookies.isBlank()) 0 else cookies.split(";").size
+                                log("Done: no GOG session cookie yet, " + others + " other cookies")
+                                statusText = "GOG has not finished signing you in yet. Tap SIGN IN on " +
+                                    "the page above, sign in, then tap Done again."
                             } else {
+                                statusText = "Found your GOG session. Reading your library..."
                                 onGogSignedIn(cookies)
                             }
                         },
                     ) {
                         Text("Done")
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = "Sign in on the GOG page above, then tap Done at the top when you " +
+                            "are finished.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+
+                statusText?.let { line ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                    ) {
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
                     }
                 }
 
