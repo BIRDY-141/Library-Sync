@@ -623,9 +623,14 @@ class LibrarySyncViewModel(
         showGogWebLoginDialogFlow.value = false
     }
 
+    /**
+     * GOG's own login page, opened directly. He asked for the page, not a form in front of it, so
+     * tapping Connect on the GOG card goes straight there.
+     */
     fun openGogLogin() {
         errorMessageFlow.value = null
-        showGogLoginDialogFlow.value = true
+        showGogLoginDialogFlow.value = false
+        showGogWebLoginDialogFlow.value = true
     }
 
     fun dismissGogLogin() {

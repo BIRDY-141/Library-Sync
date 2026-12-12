@@ -150,12 +150,9 @@ actual fun GogWebLoginDialog(
                                     ) {
                                         signedIn = true
                                     }
-                                    if (stage == 0 && current.contains("gog.com") &&
-                                        !current.contains("login.gog.com")
-                                    ) {
+                                    if (stage == 0 && current.contains("login.gog.com")) {
                                         stage = 1
-                                        log("storefront loaded, opening the login form")
-                                        view.loadUrl(GOG_AUTH_URL)
+                                        log("login page loaded")
                                     } else if (stage == 2 && current.contains("gog.com") &&
                                         !current.contains("login.gog.com")
                                     ) {
@@ -193,7 +190,7 @@ actual fun GogWebLoginDialog(
                                         // Cloudflare shut the cold form out; go through the
                                         // storefront's own sign-in button instead.
                                         stage = 2
-                                        log("login form was challenged, trying the storefront button")
+                                        log("login page was challenged, trying the storefront first")
                                         view.loadUrl(GOG_STOREFRONT_URL)
                                     }
                                     super.onReceivedHttpError(view, request, errorResponse)
@@ -212,7 +209,7 @@ actual fun GogWebLoginDialog(
 
                             log("opening gog.com")
                             loadUrl(
-                                GOG_STOREFRONT_URL,
+                                GOG_LOGIN_URL,
                                 mapOf(
                                     "Accept-Language" to "en-US,en;q=0.9",
                                     "Sec-CH-UA" to CHROME_SEC_CH_UA,
@@ -272,6 +269,9 @@ private const val GOG_AUTH_URL =
         "&redirect_uri=https%3A%2F%2Fwww.gog.com%2Fon_login_success%3FreturnTo%3D%2Fen%2F"
 
 private const val GOG_STOREFRONT_URL = "https://www.gog.com/en/"
+
+/** The page he uses himself in Chrome; the view is set up to look like Chrome to Cloudflare. */
+private const val GOG_LOGIN_URL = "https://login.gog.com/login"
 
 /**
  * Clicks the storefront's own sign-in control. The storefront opens its login with the referrer

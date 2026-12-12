@@ -156,14 +156,7 @@ fun App() {
                     )
                 }
 
-                if (state.showGogLoginDialog) {
-                    GogPasswordDialog(
-                        onDismiss = viewModel::dismissGogLogin,
-                        onSubmit = viewModel::completeGogPasswordLogin,
-                        onSubmitCookie = viewModel::completeGogCookieLogin,
-                        onOpenWebSignIn = viewModel::openGogWebLogin,
-                    )
-                }
+
 
                 state.selectedGame?.let { game ->
                     GameDetailBottomSheet(
