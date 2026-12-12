@@ -491,6 +491,7 @@ class LibrarySyncViewModel(
                     // old line while the probe is still running.
                     eaDiagnosticsFlow.value = baseDiagnostics + "; art: checking"
                     viewModelScope.launch {
+                      try {
                         val artProbe = runCatching { eaRepository.findArtField(token) }
                             .getOrElse { error ->
                                 EaRepository.ArtProbe(
@@ -527,8 +528,31 @@ class LibrarySyncViewModel(
                             }
                             persistCurrentState()
                         }
+                        // Name the first game's outcome and check its image URL, so a blank tile
+                        // can be told apart from a URL that never loads.
+                        val firstGame = eaWithoutArt.firstOrNull()
+                        val firstUrl = firstGame?.let { byTitle[it.id] }
+                        val firstCheck = firstUrl?.let { steamArtLookup.imageStatus(it) }
+                        val firstNote = if (firstUrl == null && firstGame != null) {
+                            steamArtLookup.diagnose(firstGame.title)
+                        } else {
+                            null
+                        }
+                        // What is actually on the rows now, so a blank tile can be told apart
+                        // from a URL that never got written or one that never loads.
+                        val eaRows = gamesFlow.value.filter { GamePlatform.EA in it.platforms }
+                        val rowsWithCover = eaRows.count { !it.coverUrl.isNullOrBlank() }
+                        val sample = eaRows.firstOrNull { !it.coverUrl.isNullOrBlank() }?.coverUrl
                         eaDiagnosticsFlow.value = (eaDiagnosticsFlow.value ?: "") +
-                            "; art by title: " + byTitle.size + " of " + eaWithoutArt.size
+                            "; art by title: " + byTitle.size + " of " + eaWithoutArt.size +
+                            "; rows with cover " + rowsWithCover + "/" + eaRows.size +
+                            (firstGame?.let { game ->
+                                "; first: " + game.title + " -> " +
+                                    (firstUrl ?: "no match") +
+                                    (firstCheck?.let { " [" + it + "]" } ?: "") +
+                                    (firstNote?.let { " (" + it + ")" } ?: "")
+                            } ?: "") +
+                            (sample?.let { "; sample " + it.takeLast(48) } ?: "")
                         val covers = eaRepository.coversFor(
                             gamesFlow.value.filter { GamePlatform.EA in it.platforms }
                                 .filter { it.id !in bulkArt && it.id !in byTitle },
@@ -541,6 +565,10 @@ class LibrarySyncViewModel(
                             }
                             persistCurrentState()
                         }
+                      } catch (error: Throwable) {
+                        eaDiagnosticsFlow.value = baseDiagnostics +
+                            "; art failed: " + (error.message ?: "unknown error")
+                      }
                     }
                 }
             },

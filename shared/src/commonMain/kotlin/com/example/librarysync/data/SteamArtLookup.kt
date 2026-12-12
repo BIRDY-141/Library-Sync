@@ -47,6 +47,29 @@ class SteamArtLookup(
         return parseSearch(response.bodyAsText(), title)
     }
 
+    /** Whether the image URL actually serves an image, so a blank tile can be diagnosed. */
+    suspend fun imageStatus(url: String): String = runCatching {
+        val response = client.get(url) {
+            header("User-Agent", USER_AGENT)
+        }
+        response.status.value.toString() + " " +
+            (response.headers["Content-Type"] ?: "no content-type")
+    }.getOrElse { error -> "no answer: " + (error.message ?: "unknown") }
+
+    /** One short line about what the store search actually answered, for the diagnostics tap. */
+    suspend fun diagnose(title: String): String = runCatching {
+        val response = client.get("https://store.steampowered.com/api/storesearch/") {
+            parameter("term", title)
+            parameter("cc", "us")
+            parameter("l", "en")
+            header("User-Agent", USER_AGENT)
+            header("Accept", "application/json")
+        }
+        val body = response.bodyAsText()
+        "search " + response.status.value + " len=" + body.length +
+            " art=" + (parseSearch(body, title) ?: "none")
+    }.getOrElse { error -> "search failed: " + (error.message ?: "unknown") }
+
     companion object {
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
