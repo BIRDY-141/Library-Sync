@@ -3,54 +3,78 @@ package com.example.librarysync
 import com.example.librarysync.data.EaRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * EA's library comes back as JSON and XML from endpoints that change shape quietly. These pin the
- * readers so a shape change shows up as a failing test instead of an empty library on his phone.
+ * EA's library now comes from one GraphQL endpoint, and its payload shape is the only thing
+ * between his account and an empty screen. These pin the readers so a shape change fails a test
+ * instead of quietly emptying the library.
  */
 class EaParsingTest {
 
     @Test
-    fun entitlementsAreReadFromTheConsolidatedPayload() {
+    fun thePlayerIsReadFromTheIdentityQuery() {
+        val body = """{"data":{"me":{"player":{"pd":1006728660154,"psd":"abc","displayName":"BIRDY_S141"}}}}"""
+        val player = EaRepository.parsePlayer(body)
+        assertEquals("1006728660154", player?.first)
+        assertEquals("abc", player?.second)
+        assertEquals("BIRDY_S141", player?.third)
+    }
+
+    @Test
+    fun anErrorPayloadHasNoPlayer() {
+        val body = """{"errors":[{"message":"Not authenticated."}],"data":null}"""
+        assertNull(EaRepository.parsePlayer(body))
+        assertNull(EaRepository.parsePlayer("not json"))
+    }
+
+    @Test
+    fun ownedGamesComeFromTheItemsArray() {
         val body = """
-            {"entitlements":[
-              {"offerId":"Origin.OFR.50.0001","productId":"1001","masterTitleId":"777",
-               "multiplayerId":"mp-1","displayName":"Battlefield","entitlementType":"ORIGIN",
-               "pidId":"1006728660154"},
-              {"offerId":"","productId":"","masterTitleId":"","displayName":"junk"}
-            ]}
+            {"data":{"me":{"ownedGameProducts":{"items":[
+              {"id":"Origin.OFR.50.0001","status":"ACTIVE",
+               "product":{"id":"1001","name":"Battlefield 2042","gameSlug":"battlefield",
+                 "baseItem":{"title":"Battlefield 2042","gameType":"BASE_GAME"}}},
+              {"id":"","status":"ACTIVE","product":{"id":"","name":"","baseItem":null}}
+            ]}}}}
         """.trimIndent()
-        val parsed = EaRepository.parseEntitlements(body)
-        assertEquals(1, parsed.size)
-        assertEquals("Origin.OFR.50.0001", parsed[0].offerId)
-        assertEquals("777", parsed[0].masterTitleId)
-        assertEquals("mp-1", parsed[0].multiplayerId)
+        val games = EaRepository.parseOwnedGames(body)
+        assertEquals(1, games.size)
+        assertEquals("Battlefield 2042", games[0].title)
+        assertEquals("ea-Origin.OFR.50.0001", games[0].toGame(emptySet())?.id)
     }
 
     @Test
-    fun aPayloadThatIsNotJsonYieldsNoEntitlements() {
-        assertTrue(EaRepository.parseEntitlements("<html>nope</html>").isEmpty())
-        assertTrue(EaRepository.parseEntitlements("{}").isEmpty())
-    }
-
-    @Test
-    fun achievementsAreKeyedByTitleAndCarryTheUnlockedFlag() {
+    fun aTitleFallsBackToTheProductNameThenToTheId() {
         val body = """
-            {"777":{"achievements":{
-               "a1":{"complete":"true","name":"First blood"},
-               "a2":{"complete":"false","name":"Second"}}}}
+            {"data":{"me":{"ownedGameProducts":{"items":[
+              {"id":"x1","product":{"name":"No base item"}},
+              {"id":"x2","product":null}
+            ]}}}}
         """.trimIndent()
-        val parsed = EaRepository.parseAchievements(body)
-        assertEquals(2, parsed["777"]?.size)
-        assertTrue(parsed["777"]!!.first().unlocked)
-        assertEquals(1, parsed["777"]!!.count { it.unlocked })
+        val games = EaRepository.parseOwnedGames(body)
+        assertEquals("No base item", games[0].title)
+        assertEquals("EA game x2", games[1].title)
     }
 
     @Test
-    fun xmlTagsAreReadForIdentityAndPlaytime() {
-        assertEquals("1006728660154", EaRepository.xmlTag("<pid><pidId>1006728660154</pidId></pid>", "pidId"))
-        assertEquals("7200", EaRepository.xmlTag("<usage><total>7200</total></usage>", "total"))
-        assertEquals(null, EaRepository.xmlTag("<usage/>", "total"))
+    fun theQueryIsEncodedForTheUrl() {
+        val encoded = EaRepository.encode("query{me{player{pd psd}}}")
+        assertTrue(encoded.startsWith("query%7Bme%7Bplayer%7Bpd%20psd%7D%7D%7D"))
+        assertTrue(!encoded.contains(" "))
+        assertTrue(!encoded.contains("{"))
+    }
+
+    @Test
+    fun theDiagnosticsLineCountsAndNamesOnly() {
+        val line = EaRepository.describeLibrary(
+            200,
+            listOf(com.example.librarysync.data.EaOwnedGame("1", "Battlefield", "bf", "ACTIVE")),
+            "{}",
+        )
+        assertTrue(line.contains("HTTP 200"))
+        assertTrue(line.contains("items 1"))
+        assertTrue(line.contains("Battlefield"))
     }
 }

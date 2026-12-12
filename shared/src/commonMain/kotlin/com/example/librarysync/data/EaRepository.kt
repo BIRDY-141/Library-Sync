@@ -1,23 +1,16 @@
 package com.example.librarysync.data
 
-import com.example.librarysync.domain.model.Achievement
-import com.example.librarysync.domain.model.EaSession
 import com.example.librarysync.domain.model.Game
 import com.example.librarysync.domain.model.GamePlatform
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.forms.FormDataContent
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.http.Parameters
-import io.ktor.http.isSuccess
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -33,18 +26,17 @@ data class EaIdentity(
 /**
  * Reads an EA account's library.
  *
- * EA has no public developer API for third-party library reads. What works is the same set of
- * endpoints EA's own web client uses, authorized by the token EA itself hands back in the address
- * it redirects to after sign-in. The app never mints that token and never ships a client secret:
- * EA's own page does the signing in, and the view reads the result (see EaTokenProbe).
+ * The endpoints the old Origin integrations used are gone: api1.origin.com answers every path with
+ * 404 and the words "Origin has shut down." What EA serves now is one GraphQL endpoint, the same
+ * one the current open-source EA integration speaks to:
  *
- *  - identity:  gateway.ea.com/proxy/identity/pids/me, then api{1-4}.origin.com/atom/users
+ *  - https://service-aggregation-layer.juno.ea.com/graphql
+ *  - headers: Authorization: Bearer <token>, x-client-id: EAX-JUNO-CLIENT, referer: https://pc.ea.com/
+ *  - identity: query{me{player{pd psd displayName}}}
+ *  - library:  me.ownedGameProducts
  *
- *  - identity:  gateway.ea.com/proxy/identity/pids/me, then api{1-4}.origin.com/atom/users
- *  - library:   api{1-4}.origin.com/ecommerce2/consolidatedentitlements/<pid>
- *  - metadata:  api{1-4}.origin.com/ecommerce2/public/supercat/<offerId>/en_US
- *  - playtime:  api{1-4}.origin.com/atom/users/<pid>/games/<masterTitleId>/usage
- *  - unlocks:   achievements.gameservices.ea.com/achievements/personas/<personaId>/all
+ * The token is the one EA's own page handed over after sign-in. No client secret is involved
+ * anywhere in this class, and the token never appears in a diagnostics line.
  */
 class EaRepository(
     private val client: HttpClient = createPlatformHttpClient(),
@@ -53,290 +45,169 @@ class EaRepository(
     var lastSyncDiagnostics: String? = null
         private set
 
+    data class Probe(val status: Int, val verdict: String)
+
     /** One call that answers whether a token is worth anything, for the card's verdict line. */
     suspend fun probeToken(token: String): Probe {
         if (token.isBlank()) return Probe(0, "no token to check")
-        val response = runCatching { get("https://gateway.ea.com/proxy/identity/pids/me", token) }
-            .getOrElse { error ->
-                return Probe(0, "EA's gateway did not answer: " + (error.message ?: "unknown error"))
-            }
+        val response = runCatching { graphql(token, IDENTITY_QUERY) }.getOrElse { error ->
+            return Probe(0, "EA's backend did not answer: " + (error.message ?: "unknown error"))
+        }
         val body = response.bodyAsText()
         val status = response.status.value
         val verdict = when {
             status == 401 || status == 403 -> "EA refused the token (HTTP " + status + ")"
-            status !in 200..299 -> "EA's gateway answered HTTP " + status
-            else -> "EA accepted the token"
+            status !in 200..299 -> "EA's backend answered HTTP " + status
+            body.contains("\"player\"") -> "EA accepted the token"
+            else -> "EA answered HTTP " + status + " without a player"
         }
-        return Probe(status, verdict + " " + body.take(140).replace("\n", " ").trim())
+        return Probe(status, verdict)
     }
 
-    data class Probe(val status: Int, val verdict: String)
-
-    private val eaJson = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        coerceInputValues = true
-    }
-
-    suspend fun fetchIdentity(accessToken: String): Result<EaIdentity> = runCatching {
-        if (accessToken.isBlank()) throw EaSessionExpiredException()
-
-        val pidResponse = get("https://gateway.ea.com/proxy/identity/pids/me", accessToken)
-        val pidBody = pidResponse.bodyAsText()
-        if (pidResponse.status.value == 401 || pidResponse.status.value == 403) throw EaSessionExpiredException()
-        val pid = runCatching {
-            eaJson.parseToJsonElement(pidBody).jsonObject["pid"]?.jsonObject
-                ?.get("pidId")?.jsonPrimitive?.contentOrNull
-        }.getOrNull() ?: throw EaSessionExpiredException()
-
-        val usersResponse = get("${apiHost()}/atom/users?userIds=$pid", accessToken)
-        val usersXml = usersResponse.bodyAsText()
-        val personaId = xmlTag(usersXml, "personaId") ?: ""
-        val eaId = xmlTag(usersXml, "EAID") ?: "EA player"
-
-        EaIdentity(pid = pid, personaId = personaId, eaId = eaId)
+    suspend fun fetchIdentity(token: String): Result<EaIdentity> = runCatching {
+        val response = graphql(token, IDENTITY_QUERY)
+        val body = response.bodyAsText()
+        if (response.status.value == 401 || response.status.value == 403) throw EaSessionExpiredException()
+        if (response.status.value !in 200..299) {
+            throw Exception("EA answered HTTP " + response.status.value + " for the account")
+        }
+        val player = parsePlayer(body) ?: throw Exception("EA did not send a player back.")
+        EaIdentity(pid = player.first, personaId = player.second, eaId = player.third)
     }
 
     suspend fun syncLibrary(
-        session: EaSession,
+        session: com.example.librarysync.domain.model.EaSession,
         existingFavorites: Set<String>,
     ): Result<List<Game>> = runCatching {
         val token = session.accessToken.takeIf { it.isNotBlank() } ?: throw EaSessionExpiredException()
-        val host = apiHost()
-
-        val entitlementsResponse = get(
-            "$host/ecommerce2/consolidatedentitlements/${session.pid}?machine_hash=1",
-            token,
-            accept = "application/vnd.origin.v3+json; x-cache/force-write",
-        )
-        if (entitlementsResponse.status.value == 401 || entitlementsResponse.status.value == 403) {
-            throw EaSessionExpiredException()
-        }
-        val entitlementsBody = entitlementsResponse.bodyAsText()
-        val entitlements = parseEntitlements(entitlementsBody)
-        lastSyncDiagnostics = "entitlements HTTP " + entitlementsResponse.status.value +
-            ", items " + entitlements.size + ", " + describeFirstEntitlement(entitlementsBody)
-
-        val unlocksByTitle = runCatching {
-            fetchAchievements(session.personaId, token)
-        }.getOrDefault(emptyMap())
-
-        entitlements.mapNotNull { entitlement ->
-            runCatching { buildGame(entitlement, host, token, unlocksByTitle, existingFavorites) }.getOrNull()
-        }
-    }
-
-    private suspend fun buildGame(
-        entitlement: EaEntitlement,
-        host: String,
-        token: String,
-        unlocksByTitle: Map<String, List<Achievement>>,
-        existingFavorites: Set<String>,
-    ): Game? {
-        val offerId = entitlement.offerId.takeIf { it.isNotBlank() } ?: return null
-        val meta = runCatching { fetchOfferMeta(host, offerId, token) }.getOrNull()
-
-        val title = meta?.displayName?.takeIf { it.isNotBlank() }
-            ?: entitlement.displayName.takeIf { it.isNotBlank() }
-            ?: "EA game ${entitlement.productId}"
-
-        val playtime = entitlement.masterTitleId.takeIf { it.isNotBlank() }?.let { masterTitleId ->
-            runCatching { fetchPlaytime(host, entitlement.pidOwner, masterTitleId, entitlement.multiplayerId, token) }
-                .getOrNull()
-        }
-
-        val achievements = unlocksByTitle[entitlement.masterTitleId].orEmpty()
-        val gameId = "ea-$offerId"
-        return Game(
-            id = gameId,
-            title = title,
-            platforms = listOf(GamePlatform.EA),
-            playtimeMinutes = playtime?.totalMinutes ?: 0,
-            playtimeKnown = playtime != null,
-            recentPlaytimeMinutes = 0,
-            lastPlayedLabel = playtime?.lastPlayedEpochSeconds?.let { "Recently" } ?: "Not reported by EA",
-            lastPlayedEpochOrder = playtime?.lastPlayedEpochSeconds ?: 0L,
-            coverUrl = meta?.coverUrl(),
-            achievements = achievements,
-            unlockedAchievementsOverride = achievements.count { it.unlocked }.takeIf { achievements.isNotEmpty() },
-            totalAchievementsOverride = achievements.size.takeIf { achievements.isNotEmpty() },
-            achievementsLoaded = achievements.isNotEmpty(),
-            isFavorite = gameId in existingFavorites,
-        )
-    }
-
-    private suspend fun fetchOfferMeta(host: String, offerId: String, token: String): EaOfferMeta {
-        val response = get(
-            "$host/ecommerce2/public/supercat/$offerId/en_US",
-            token,
-            accept = "application/vnd.origin.v3+json; x-cache/force-write",
-        )
+        val response = graphql(token, OWNED_GAMES_QUERY)
         val body = response.bodyAsText()
-        return runCatching {
-            val root = eaJson.parseToJsonElement(body).jsonObject
-            EaOfferMeta(
-                displayName = root.string("displayName"),
-                imageServer = root.string("imageServer"),
-                imagePath = root.string("imagePath"),
-                packArt = root.string("packArt"),
-                keyArt = root.string("keyArt"),
-            )
-        }.getOrDefault(EaOfferMeta())
-    }
-
-    private suspend fun fetchPlaytime(
-        host: String,
-        pid: String,
-        masterTitleId: String,
-        multiplayerId: String,
-        token: String,
-    ): EaPlaytime? {
-        val url = "$host/atom/users/$pid/games/$masterTitleId/usage"
-        val response = if (multiplayerId.isNotBlank()) {
-            client.get(url) {
-                header("Authorization", "Bearer $token")
-                header("AuthToken", token)
-                header("X-AuthToken", token)
-                header("Multiplayerid", multiplayerId)
-            }
-        } else {
-            get(url, token)
+        if (response.status.value == 401 || response.status.value == 403) throw EaSessionExpiredException()
+        if (response.status.value !in 200..299) {
+            throw Exception("EA answered HTTP " + response.status.value + " for the library")
         }
-        val xml = response.bodyAsText()
-        val totalSeconds = xmlTag(xml, "total")?.toLongOrNull() ?: return null
-        val lastSessionMillis = xmlTag(xml, "lastSessionEndTimeStamp")?.toLongOrNull()
-        return EaPlaytime(
-            totalMinutes = (totalSeconds / 60).toInt(),
-            lastPlayedEpochSeconds = lastSessionMillis?.let { it / 1000 },
-        )
+        val items = parseOwnedGames(body)
+        lastSyncDiagnostics = describeLibrary(response.status.value, items, body)
+        items.mapNotNull { row -> row.toGame(existingFavorites) }
     }
 
-    /**
-     * One call returns every game's achievements for the account: a map of achievement set id to
-     * {name, platform, achievements: {"<id>": {complete, u, name}}}. The set id is the master title
-     * id, which is what the library rows are keyed by.
-     */
-    private suspend fun fetchAchievements(personaId: String, token: String): Map<String, List<Achievement>> {
-        if (personaId.isBlank()) return emptyMap()
-        val response = get(
-            "https://achievements.gameservices.ea.com/achievements/personas/$personaId/all?lang=en_US&metadata=true",
-            token,
-        )
-        val body = response.bodyAsText()
-        return parseAchievements(body)
-    }
-
-    private suspend fun get(url: String, token: String, accept: String? = null): HttpResponse =
-        client.get(url) {
-            header("Authorization", "Bearer $token")
-            header("AuthToken", token)
-            header("X-AuthToken", token)
-            accept?.let { header("Accept", it) }
-            header(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/125.0 Mobile Safari/537.36",
-            )
+    private suspend fun graphql(token: String, query: String): HttpResponse =
+        client.get(GRAPHQL_URL + "?query=" + encode(query)) {
+            header("Authorization", "Bearer " + token)
+            header("x-client-id", CLIENT_ID)
+            header("referer", "https://pc.ea.com/")
+            header("Accept", "application/json")
+            header("User-Agent", USER_AGENT)
         }
-
-    private fun apiHost(): String = "https://api1.origin.com"
 
     companion object {
+        const val GRAPHQL_URL = "https://service-aggregation-layer.juno.ea.com/graphql"
+        const val CLIENT_ID = "EAX-JUNO-CLIENT"
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/131.0.0.0 Mobile Safari/537.36"
 
-        /** A line for the card: counts and field names only, never the token. */
-        fun describeLibrary(status: Int, count: Int, firstFields: String): String =
-            "entitlements HTTP " + status + ", items " + count + ", first fields: " + firstFields
+        const val IDENTITY_QUERY = "query{me{player{pd psd displayName}}}"
 
-        fun xmlTag(xml: String, tag: String): String? {
-            val open = xml.indexOf("<$tag>")
-            if (open < 0) return null
-            val close = xml.indexOf("</$tag>", open)
-            if (close < 0) return null
-            return xml.substring(open + tag.length + 2, close).trim().ifBlank { null }
-        }
+        /** The owned-games query the current EA integration uses, trimmed to the fields we render. */
+        const val OWNED_GAMES_QUERY =
+            "query{me{ownedGameProducts(storefronts:[EA,STEAM,EPIC],locale:\"DEFAULT\"," +
+                "paging:{limit:9999,next:null},productFound:true,orderBy:{field:NAME,direction:ASC}," +
+                "downloadableOnly:false,entitlementEnabled:true,platforms:[PC]){items{" +
+                "id:originOfferId status product{id name gameSlug " +
+                "baseItem(availabilities:[VISIBLE]){title gameType}}}}}}"
 
-        fun parseEntitlements(body: String): List<EaEntitlement> {
-            val root = runCatching { Json { ignoreUnknownKeys = true; isLenient = true }
-                .parseToJsonElement(body).jsonObject }.getOrNull() ?: return emptyList()
-            val array = root["entitlements"]?.jsonArray ?: return emptyList()
-            return array.mapNotNull { element ->
-                val obj = element as? JsonObject ?: return@mapNotNull null
-                EaEntitlement(
-                    offerId = obj.string("offerId"),
-                    productId = obj.string("productId"),
-                    masterTitleId = obj.string("masterTitleId"),
-                    multiplayerId = obj.string("multiplayerId"),
-                    displayName = obj.string("displayName"),
-                    entitlementType = obj.string("entitlementType"),
-                    pidOwner = obj.string("pidId"),
-                )
-            }.filter { it.offerId.isNotBlank() || it.masterTitleId.isNotBlank() }
-        }
-
-        fun describeFirstEntitlement(body: String): String {
-            val keys = runCatching {
-                val root = Json { ignoreUnknownKeys = true; isLenient = true }
-                    .parseToJsonElement(body).jsonObject
-                root["entitlements"]?.jsonArray?.firstOrNull()?.jsonObject?.keys?.joinToString(",")
-                    ?: "no entitlements"
-            }.getOrDefault("unparsable")
-            return "first fields: $keys"
-        }
-
-        fun parseAchievements(body: String): Map<String, List<Achievement>> {
-            val root = runCatching { Json { ignoreUnknownKeys = true; isLenient = true }
-                .parseToJsonElement(body).jsonObject }.getOrNull() ?: return emptyMap()
-            val result = mutableMapOf<String, List<Achievement>>()
-            for ((titleId, setElement) in root) {
-                val set = setElement as? JsonObject ?: continue
-                val achievements = set["achievements"]?.jsonObject ?: continue
-                val rows = achievements.mapNotNull { (achievementId, raw) ->
-                    val obj = raw as? JsonObject ?: return@mapNotNull null
-                    val complete = obj["complete"]?.jsonPrimitive?.contentOrNull?.equals("true", true) == true
-                    Achievement(
-                        id = "${titleId}_$achievementId",
-                        title = obj.string("name").ifBlank { "Achievement $achievementId" },
-                        description = "",
-                        unlocked = complete,
-                        unlockedAtLabel = null,
-                    )
+        /** Percent-encodes a query for the URL, which is how this endpoint is called. */
+        fun encode(value: String): String {
+            val out = StringBuilder()
+            for (ch in value) {
+                when {
+                    ch.isLetterOrDigit() || ch == '-' || ch == '_' || ch == '.' || ch == '~' -> out.append(ch)
+                    ch == ' ' -> out.append("%20")
+                    else -> {
+                        for (byte in ch.toString().encodeToByteArray()) {
+                            out.append('%').append(HEX[(byte.toInt() shr 4) and 0xF])
+                                .append(HEX[byte.toInt() and 0xF])
+                        }
+                    }
                 }
-                if (rows.isNotEmpty()) result[titleId] = rows.sortedByDescending { it.unlocked }
             }
-            return result
+            return out.toString()
         }
+
+        private const val HEX = "0123456789ABCDEF"
+
+        /** pd, psd and displayName out of query{me{player{...}}}. */
+        fun parsePlayer(body: String): Triple<String, String, String>? {
+            val root = runCatching {
+                Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
+            }.getOrNull() ?: return null
+            val data = root["data"] as? JsonObject ?: return null
+            val player = (data["me"] as? JsonObject)?.get("player") as? JsonObject ?: return null
+            val pid = player.string("pd")
+            val psd = player.string("psd")
+            val name = player.string("displayName")
+            if (pid.isBlank()) return null
+            return Triple(pid, psd, name.ifBlank { "EA player" })
+        }
+
+        /** One row per owned game, from me.ownedGameProducts.items. */
+        fun parseOwnedGames(body: String): List<EaOwnedGame> {
+            val root = runCatching {
+                Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
+            }.getOrNull() ?: return emptyList()
+            val data = root["data"] as? JsonObject ?: return emptyList()
+            val me = data["me"] as? JsonObject ?: return emptyList()
+            val owned = me["ownedGameProducts"] as? JsonObject ?: return emptyList()
+            val items = owned["items"] as? JsonArray ?: return emptyList()
+            return items.mapNotNull { element ->
+                val row = element as? JsonObject ?: return@mapNotNull null
+                val product = row["product"] as? JsonObject
+                val base = product?.get("baseItem") as? JsonObject
+                val title = base?.string("title")?.takeIf { it.isNotBlank() }
+                    ?: product?.string("name").orEmpty()
+                val id = row.string("id").ifBlank { product?.string("id").orEmpty() }
+                if (id.isBlank() && title.isBlank()) return@mapNotNull null
+                EaOwnedGame(
+                    id = id,
+                    title = title.ifBlank { "EA game " + id },
+                    slug = product?.string("gameSlug").orEmpty(),
+                    status = row.string("status"),
+                )
+            }
+        }
+
+        /** Counts and field names only: never the token, never the whole payload. */
+        fun describeLibrary(status: Int, items: List<EaOwnedGame>, body: String): String =
+            "owned games HTTP " + status + ", items " + items.size +
+                ", first: " + (items.firstOrNull()?.title ?: "none") +
+                (if (body.contains("\"errors\"")) ", errors present" else "")
+
+        private fun JsonObject.string(key: String): String =
+            runCatching { this[key]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
     }
 }
 
-data class EaEntitlement(
-    val offerId: String = "",
-    val productId: String = "",
-    val masterTitleId: String = "",
-    val multiplayerId: String = "",
-    val displayName: String = "",
-    val entitlementType: String = "",
-    val pidOwner: String = "",
-)
-
-data class EaOfferMeta(
-    val displayName: String = "",
-    val imageServer: String = "",
-    val imagePath: String = "",
-    val packArt: String = "",
-    val keyArt: String = "",
+data class EaOwnedGame(
+    val id: String,
+    val title: String,
+    val slug: String,
+    val status: String,
 ) {
-    fun coverUrl(): String? {
-        if (imageServer.isNotBlank() && imagePath.isNotBlank()) return imageServer + imagePath
-        return packArt.takeIf { it.isNotBlank() } ?: keyArt.takeIf { it.isNotBlank() }
+    fun toGame(existingFavorites: Set<String>): Game? {
+        if (title.isBlank()) return null
+        val gameId = "ea-" + id
+        return Game(
+            id = gameId,
+            title = title,
+            platforms = listOf(GamePlatform.EA),
+            playtimeMinutes = 0,
+            playtimeKnown = false,
+            recentPlaytimeMinutes = 0,
+            lastPlayedLabel = "Not reported by EA yet",
+            lastPlayedEpochOrder = 0L,
+            coverUrl = null,
+            isFavorite = gameId in existingFavorites,
+        )
     }
 }
-
-data class EaPlaytime(
-    val totalMinutes: Int,
-    val lastPlayedEpochSeconds: Long?,
-)
-
-private fun JsonObject.string(key: String): String =
-    runCatching { this[key]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()

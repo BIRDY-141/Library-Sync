@@ -557,18 +557,26 @@ class LibrarySyncViewModelTest {
     fun gogDoneFromTheWebViewClosesTheViewAndKeepsTheSession() = runTest(testDispatcher) {
         // Done is tapped inside the GOG web view, which covers the whole screen. If the view stays
         // open, the sign-in runs behind it and the button looks dead. This pins the view closing.
-        val gogClient = HttpClient(
-            MockEngine {
-                respond(
-                    content = """{"isLoggedIn":true,"userId":"42","username":"Seif"}""",
-                    status = HttpStatusCode.OK,
-                    headers = headersOf(
-                        HttpHeaders.ContentType,
-                        ContentType.Application.Json.toString(),
-                    ),
-                )
+        // The engine runs on the test dispatcher like the Steam one, otherwise the response lands
+        // outside advanceUntilIdle() and the test fails for timing rather than for behaviour.
+        val gogEngine = MockEngine(
+            MockEngineConfig().apply {
+                dispatcher = testDispatcher
+                addHandler {
+                    respond(
+                        content = """{"isLoggedIn":true,"userId":"42","username":"Seif"}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(
+                            HttpHeaders.ContentType,
+                            ContentType.Application.Json.toString(),
+                        ),
+                    )
+                }
             },
         )
+        val gogClient = HttpClient(gogEngine) {
+            configureLibrarySyncClient()
+        }
         val vm = LibrarySyncViewModel(
             steamRepository = createMockSteamRepository(),
             gogRepository = GogRepository(gogClient),
