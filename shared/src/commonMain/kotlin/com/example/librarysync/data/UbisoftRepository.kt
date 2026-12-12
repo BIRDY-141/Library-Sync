@@ -7,6 +7,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -135,8 +136,12 @@ class UbisoftRepository(
         playtimeNote = null
         // Achievements come from the launcher's socket service, not HTTP. If it refuses, the rest
         // of the card is unaffected and the rows simply carry no achievement count.
+        // The socket service drops an authenticate from a ticket it will not accept, and a
+        // freshly signed ticket is what its own client sends. A refresh that fails changes
+        // nothing: the existing sign-in is kept and the old ticket is used.
+        val socketTicket = runCatching { refreshedTicket(session) }.getOrDefault(session.ticket)
         val achievementRead = runCatching {
-            fetchUbisoftUnlockedAchievements(session.ticket, session.userId, games.map { it.spaceId })
+            fetchUbisoftUnlockedAchievements(socketTicket, session.userId, games.map { it.spaceId })
         }.getOrDefault(UbisoftAchievementRead(steps = "call failed"))
         val unlockedAchievements = achievementRead.counts
         lastSyncDiagnostics = "entitlements " + entitlements.size +
@@ -156,7 +161,9 @@ class UbisoftRepository(
                 playtimeMinutes = playtime ?: 0,
                 playtimeKnown = playtime != null,
                 recentPlaytimeMinutes = 0,
-                lastPlayedLabel = lastPlayed ?: "Not reported by Ubisoft",
+                // Says what we hold, not what Ubisoft did or did not do: an empty slot that claims
+                // "Ubisoft did not report this" is a claim about their side we cannot back.
+                lastPlayedLabel = lastPlayed ?: "No playtime reported",
                 lastPlayedEpochOrder = 0L,
                 coverUrl = null,
                 isFavorite = gameId in existingFavorites,
@@ -203,6 +210,23 @@ class UbisoftRepository(
     }
 
     /**
+     * A freshly signed session ticket, from the same endpoint Connect's own client uses. The
+     * answer carries a new ticket and session id; if anything about it fails the caller keeps the
+     * ticket it already had.
+     */
+    private suspend fun refreshedTicket(session: UbisoftSession): String {
+        val response = client.put("https://public-ubiservices.ubi.com/v3/profiles/sessions") {
+            sessionHeaders(session, "en-US")
+            contentType(ContentType.Application.Json)
+            setBody("{\"rememberMe\":true}")
+        }
+        if (!response.status.isSuccess()) return session.ticket
+        val root = parseObject(response.bodyAsText()) ?: return session.ticket
+        val fresh = root.string("ticket")
+        return fresh.ifBlank { session.ticket }
+    }
+
+    /**
      * Playtime in minutes, or null when Ubisoft says it has no stats for the game.
      *
      * The statscard is a profile endpoint, so the path carries the profile id, not the account id
@@ -227,8 +251,11 @@ class UbisoftRepository(
                     " fields " + describeFields(body)
             }
             if (!response.status.isSuccess()) continue
-            val minutes = parsePlaytimeMinutes(body)
-            if (minutes != null) return minutes
+            val minutes = parseStatscardMinutes(body) ?: parsePlaytimeMinutes(body)
+            if (minutes != null) {
+                statscardNote?.let { playtimeNote = playtimeNote + " (" + it + ")" }
+                return minutes
+            }
         }
         return null
     }
@@ -362,6 +389,53 @@ class UbisoftRepository(
          * The statscard carries playtime as a formatted duration ("2h 31m") among other stats, so
          * pull the hours and minutes out of it rather than trusting a fixed field name.
          */
+        /**
+         * Playtime out of a statscard, whose payload is a `Statscards` list of named stats: the
+         * stat whose name says time is the one taken and its value is read as seconds, the unit
+         * Ubisoft's own play-time figure uses. The raw stat is kept for the status line, so a
+         * wrong unit shows up as a number that does not match rather than passing silently.
+         */
+        fun parseStatscardMinutes(body: String): Int? {
+            val root = runCatching {
+                Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body)
+            }.getOrNull() ?: return null
+            var found: Long? = null
+            var seen = ""
+            fun walk(element: kotlinx.serialization.json.JsonElement, name: String) {
+                when (element) {
+                    is JsonObject -> {
+                        val ownName = element["name"]?.jsonPrimitive?.contentOrNull
+                            ?: element["label"]?.jsonPrimitive?.contentOrNull
+                            ?: element["key"]?.jsonPrimitive?.contentOrNull
+                            ?: name
+                        for ((key, value) in element) {
+                            if (key.equals("value", true) || key.equals("statValue", true) ||
+                                key.equals("amount", true)
+                            ) {
+                                val number = value.jsonPrimitive.contentOrNull?.toLongOrNull()
+                                if (number != null && ownName.contains("time", ignoreCase = true)) {
+                                    if (found == null) {
+                                        found = number
+                                        seen = ownName + "=" + number + "s"
+                                    }
+                                }
+                            }
+                            walk(value, key)
+                        }
+                    }
+                    is JsonArray -> element.forEach { walk(it, name) }
+                    else -> Unit
+                }
+            }
+            walk(root, "")
+            val seconds = found ?: return null
+            statscardNote = seen
+            return (seconds / 60L).toInt()
+        }
+
+        /** The stat the playtime came from, for the status line. */
+        private var statscardNote: String? = null
+
         fun parsePlaytimeMinutes(body: String): Int? {
             val match = Regex("(?i)(\\d+)\\s*h\\s*(\\d+)?\\s*m?").find(body) ?: return null
             val hours = match.groupValues.getOrNull(1)?.toIntOrNull() ?: return null

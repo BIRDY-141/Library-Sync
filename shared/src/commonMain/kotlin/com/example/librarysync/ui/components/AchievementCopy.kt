@@ -48,3 +48,13 @@ fun cardFailureLine(diagnostics: String?): String? {
         syncPart.contains("expired", ignoreCase = true)
     return if (looksFailed) "Last sync did not finish. Tap the status to see why." else null
 }
+
+/**
+ * GOG's API exposes neither playtime nor achievements to a third-party client: playtime lives in
+ * Galaxy's own database on the desktop, and the achievements endpoint answers "OAuth2
+ * authentication required" without Galaxy's client secret. An empty slot on the card would claim
+ * something is missing, so the GOG card does not show the two slots at all.
+ */
+fun showsPlaytime(game: Game): Boolean = game.platforms.firstOrNull() != GamePlatform.GOG
+
+fun showsAchievements(game: Game): Boolean = game.platforms.firstOrNull() != GamePlatform.GOG

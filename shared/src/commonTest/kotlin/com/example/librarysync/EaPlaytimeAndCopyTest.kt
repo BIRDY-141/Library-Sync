@@ -63,11 +63,11 @@ class EaPlaytimeAndCopyTest {
     }
 
     @Test
-    fun aGameWithoutPlaytimeSaysEaDoesNotReportIt() {
+    fun aGameWithoutPlaytimeSaysWhatWeHoldRatherThanBlamingEa() {
         val row = com.example.librarysync.data.EaOwnedGame("1", "A Way Out", "a-way-out", "ACTIVE")
         val game = row.toGame(existingFavorites = emptySet())
         assertEquals(false, game?.playtimeKnown)
-        assertEquals("Not reported by EA", game?.lastPlayedLabel)
+        assertEquals("No recent play reported", game?.lastPlayedLabel)
     }
 
     @Test
@@ -144,5 +144,38 @@ class CardCopyTest {
             "Last sync did not finish. Tap the status to see why.",
             cardFailureLine("owned games HTTP 401, errors present"),
         )
+    }
+}
+
+/** The Ubisoft statscard answers a list of named stats; playtime is one of them. */
+class UbisoftStatscardTest {
+
+    @Test
+    fun playtimeComesFromTheStatThatNamesTime() {
+        val body = """
+            {"profileId":"p","spaceId":"635","Statscards":[
+              {"name":"General","stats":[
+                 {"name":"Playtime","value":72720},
+                 {"name":"Sessions","value":42}
+              ]}
+            ]}
+        """.trimIndent()
+        // 72720 seconds is 20h 12m.
+        assertEquals(1212, com.example.librarysync.data.UbisoftRepository.parseStatscardMinutes(body))
+        assertEquals(null, com.example.librarysync.data.UbisoftRepository.parseStatscardMinutes("{}"))
+        assertEquals(
+            null,
+            com.example.librarysync.data.UbisoftRepository.parseStatscardMinutes(
+                """{"Statscards":[{"name":"Sessions","value":42}]}""",
+            ),
+        )
+    }
+
+    @Test
+    fun aTestServerIsNotAGameToLookUp() {
+        assertTrue(com.example.librarysync.data.SteamArtLookup.looksLikeTestBuild("Tom Clancy's Rainbow Six® Siege - Test Server"))
+        assertTrue(com.example.librarysync.data.SteamArtLookup.looksLikeTestBuild("Some Game Public Test"))
+        assertTrue(!com.example.librarysync.data.SteamArtLookup.looksLikeTestBuild("Tom Clancy's Rainbow Six® Siege"))
+        assertTrue(!com.example.librarysync.data.SteamArtLookup.looksLikeTestBuild("Assassin's Creed® Chronicles: China"))
     }
 }

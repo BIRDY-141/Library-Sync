@@ -697,7 +697,7 @@ data class EaOwnedGame(
             lastPlayedLabel = if (playtime?.lastPlayedEpochSeconds != null) {
                 "Played recently"
             } else {
-                "Not reported by EA"
+                "No recent play reported"
             },
             lastPlayedEpochOrder = playtime?.lastPlayedEpochSeconds ?: 0L,
             coverUrl = coverUrl,

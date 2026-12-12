@@ -346,18 +346,19 @@ fun ExpressiveGameCard(
                 )
 
                 // Playtime pill on top-end of cover
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                    ),
-                ) {
-                    Row(
+                if (showsPlaytime(game)) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        ),
+                    ) {
+                        Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -376,6 +377,7 @@ fun ExpressiveGameCard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                }
                 }
             }
 
@@ -398,17 +400,20 @@ fun ExpressiveGameCard(
                         game.platforms.forEach { platform ->
                             PlatformBadge(platform = platform)
                         }
-                        Text(
-                            text = "• ${game.lastPlayedLabel}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
+                        }
+                        if (showsPlaytime(game) && game.lastPlayedLabel.isNotBlank()) {
+                            Text(
+                                text = "• ${game.lastPlayedLabel}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
                 // Achievement Progress
-                if (game.totalAchievementsCount > 0) {
+                if (showsAchievements(game) && game.totalAchievementsCount > 0) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -489,7 +494,6 @@ fun ExpressiveGameCard(
             }
         }
     }
-}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -548,16 +552,18 @@ fun CompactGameRow(
                     game.platforms.forEach { platform ->
                         PlatformBadge(platform = platform, compact = true)
                     }
-                    Text(
-                        text = game.formattedPlaytime,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    if (showsPlaytime(game)) {
+                        Text(
+                            text = game.formattedPlaytime,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
 
-                if (game.totalAchievementsCount > 0) {
+                if (showsAchievements(game) && game.totalAchievementsCount > 0) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

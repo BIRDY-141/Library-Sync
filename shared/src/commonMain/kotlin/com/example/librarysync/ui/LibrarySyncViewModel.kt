@@ -1012,6 +1012,9 @@ class LibrarySyncViewModel(
                         val missing = gamesFlow.value
                             .filter { GamePlatform.UBISOFT in it.platforms }
                             .filter { it.coverUrl.isNullOrBlank() }
+                            // A test server or beta client is not a game: no store page exists,
+                            // so counting it as an unmatched title only looks like a failure.
+                            .filterNot { SteamArtLookup.looksLikeTestBuild(it.title) }
                         if (missing.isEmpty()) return@launch
                         val found = mutableMapOf<String, String>()
                         val unmatched = mutableListOf<String>()

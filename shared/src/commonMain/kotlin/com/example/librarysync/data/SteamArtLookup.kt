@@ -142,6 +142,20 @@ class SteamArtLookup(
         fun headerImageUrl(appId: String): String =
             "https://cdn.cloudflare.steamstatic.com/steam/apps/" + appId + "/header.jpg"
 
+        /**
+         * Titles that are not games: a test server, a beta client, a PTS build. They have no store
+         * page, so searching for them only produces a miss that reads like a failure.
+         */
+        fun looksLikeTestBuild(title: String): Boolean {
+            val normalised = normaliseTitle(title)
+            return TEST_BUILD_WORDS.any { word -> normalised.contains(word) }
+        }
+
+        private val TEST_BUILD_WORDS = listOf(
+            "test server", "public test", "test build", "pts", "beta", "closed test",
+            "playtest", "internal build",
+        )
+
         /** The search terms for one game: its title, then its slug in words when that differs. */
         fun searchTerms(title: String, slug: String? = null): List<String> {
             val terms = mutableListOf<String>()
