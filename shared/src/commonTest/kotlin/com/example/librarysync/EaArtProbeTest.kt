@@ -137,8 +137,13 @@ class EaAchievementParsingTest {
               ]}
             ]}}
         """.trimIndent()
-        assertEquals(mapOf("7841" to (2 to 3)), EaRepository.parseAchievementCounts(counts))
+        val parsed = EaRepository.parseAchievements(counts).getValue("7841")
+        assertEquals(3, parsed.size)
+        assertEquals(2, parsed.count { it.unlocked })
+        assertEquals("First", parsed.first().title)
+        assertEquals("2024-01-01", parsed.first().unlockedAtLabel)
+        assertEquals(null, parsed[1].unlockedAtLabel)
         assertTrue(EaRepository.parseAchievementSets("{}").isEmpty())
-        assertTrue(EaRepository.parseAchievementCounts("""{"errors":[{"message":"x"}]}""").isEmpty())
+        assertTrue(EaRepository.parseAchievements("""{"errors":[{"message":"x"}]}""").isEmpty())
     }
 }

@@ -288,7 +288,7 @@ fun GameDetailBottomSheet(
                         ) {
                             ContainedLoadingIndicator(modifier = Modifier.size(40.dp))
                             Text(
-                                text = "Loading Steam achievements...",
+                                text = "Loading " + serviceLabelFor(game) + " achievements...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -304,7 +304,7 @@ fun GameDetailBottomSheet(
                     ) {
                         Text(
                             text = if (game.totalAchievementsCount == 0) {
-                                "This game has no Steam achievements."
+                                noAchievementsLabel(game)
                             } else {
                                 "Achievement details unavailable right now."
                             },

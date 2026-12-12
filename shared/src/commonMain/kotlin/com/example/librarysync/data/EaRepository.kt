@@ -1,5 +1,6 @@
 package com.example.librarysync.data
 
+import com.example.librarysync.domain.model.Achievement
 import com.example.librarysync.domain.model.Game
 import com.example.librarysync.domain.model.GamePlatform
 import io.ktor.client.HttpClient
@@ -146,14 +147,20 @@ class EaRepository(
         val offerIds = games.map { it.id.removePrefix("ea-") }.filter { it.isNotBlank() }
         val sets = fetchAchievementSets(token, offerIds)
         if (sets.isEmpty()) return games
-        val counts = fetchAchievementCounts(token, sets.values.toList(), personaPsd)
-        if (counts.isEmpty()) return games
+        val lists = fetchAchievements(token, sets.values.toList(), personaPsd)
+        if (lists.isEmpty()) return games
         return games.map { game ->
             val set = sets[game.id.removePrefix("ea-")] ?: return@map game
-            val count = counts[set] ?: return@map game
+            val list = lists[set] ?: return@map game
+            if (list.isEmpty()) return@map game
             game.copy(
-                unlockedAchievementsOverride = count.first,
-                totalAchievementsOverride = count.second,
+                // The detail sheet reads this list, so the names and the earned flag reach it
+                // instead of only a number. EA gives no description in this query, so the name
+                // stands alone rather than a made-up line.
+                achievements = list,
+                achievementsLoaded = true,
+                unlockedAchievementsOverride = list.count { it.unlocked },
+                totalAchievementsOverride = list.size,
             )
         }
     }
@@ -173,14 +180,14 @@ class EaRepository(
         return out
     }
 
-    /** achievement set id -> (earned, total). */
-    suspend fun fetchAchievementCounts(
+    /** achievement set id -> the achievements themselves, earned ones marked. */
+    suspend fun fetchAchievements(
         token: String,
         setIds: List<String>,
         personaPsd: String,
-    ): Map<String, Pair<Int, Int>> {
+    ): Map<String, List<Achievement>> {
         if (setIds.isEmpty() || personaPsd.isBlank()) return emptyMap()
-        val out = mutableMapOf<String, Pair<Int, Int>>()
+        val out = mutableMapOf<String, List<Achievement>>()
         val psd = personaPsd.replace("\"", "")
         for (chunk in setIds.distinct().chunked(10)) {
             val ids = chunk.joinToString(",", "[", "]") { "\"" + it.replace("\"", "") + "\"" }
@@ -188,7 +195,7 @@ class EaRepository(
                 ",playerPsd:\"" + psd + "\",showHidden:true){id achievements{id name awardCount date}}}"
             val response = graphql(token, query)
             if (response.status.value !in 200..299) continue
-            out.putAll(parseAchievementCounts(response.bodyAsText()))
+            out.putAll(parseAchievements(response.bodyAsText()))
         }
         return out
     }
@@ -428,24 +435,36 @@ class EaRepository(
             return out
         }
 
-        /** set id -> (earned, total): `awardCount` is 1 on an earned achievement. */
-        fun parseAchievementCounts(body: String): Map<String, Pair<Int, Int>> {
+        /** set id -> its achievements, `awardCount` 1 meaning earned. */
+        fun parseAchievements(body: String): Map<String, List<Achievement>> {
             val root = runCatching {
                 Json { ignoreUnknownKeys = true; isLenient = true }.parseToJsonElement(body).jsonObject
             }.getOrNull() ?: return emptyMap()
             val data = root["data"] as? JsonObject ?: return emptyMap()
             val sets = data["achievements"] as? JsonArray ?: return emptyMap()
-            val out = mutableMapOf<String, Pair<Int, Int>>()
+            val out = mutableMapOf<String, List<Achievement>>()
             for (element in sets) {
                 val set = element as? JsonObject ?: continue
                 val id = set.string("id")
                 val list = set["achievements"] as? JsonArray ?: continue
-                var earned = 0
-                for (entry in list) {
-                    val achievement = entry as? JsonObject ?: continue
-                    if (achievement.string("awardCount") == "1") earned++
+                val parsed = list.mapNotNull { entry ->
+                    val achievement = entry as? JsonObject ?: return@mapNotNull null
+                    val achievementId = achievement.string("id")
+                    val name = achievement.string("name").trim()
+                    val earned = achievement.string("awardCount") == "1"
+                    val date = achievement.string("date").trim()
+                    Achievement(
+                        id = achievementId,
+                        // A set with no names still counts, but an unnamed row is not given a
+                        // made-up title.
+                        title = name.ifBlank { "Achievement " + achievementId },
+                        description = "",
+                        unlocked = earned,
+                        unlockedKnown = true,
+                        unlockedAtLabel = if (earned && date.isNotBlank()) date.take(10) else null,
+                    )
                 }
-                if (id.isNotBlank()) out[id] = earned to list.size
+                if (id.isNotBlank() && parsed.isNotEmpty()) out[id] = parsed
             }
             return out
         }

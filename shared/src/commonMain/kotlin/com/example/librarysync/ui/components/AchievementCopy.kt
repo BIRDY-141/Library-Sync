@@ -9,14 +9,22 @@ import com.example.librarysync.domain.model.GamePlatform
  * It used to say "No Steam achievements" on every card, so an EA game claimed to have no Steam
  * achievements, which is true and useless. The line now names the service the game came from.
  */
-fun noAchievementsLabel(game: Game): String = when (game.platforms.firstOrNull()) {
-    GamePlatform.STEAM -> "No Steam achievements"
-    GamePlatform.GOG -> "No GOG achievements"
-    GamePlatform.UBISOFT -> "No Ubisoft achievements"
-    GamePlatform.EA -> "No EA achievements"
-    GamePlatform.EPIC -> "No Epic achievements"
-    null -> "No achievements reported yet"
+/** The service's own name, so copy never calls an EA game a Steam game. */
+fun serviceLabelFor(game: Game): String = when (game.platforms.firstOrNull()) {
+    GamePlatform.STEAM -> "Steam"
+    GamePlatform.GOG -> "GOG"
+    GamePlatform.UBISOFT -> "Ubisoft"
+    GamePlatform.EA -> "EA"
+    GamePlatform.EPIC -> "Epic"
+    null -> "this service"
 }
+
+fun noAchievementsLabel(game: Game): String =
+    if (game.platforms.isEmpty()) {
+        "No achievements reported yet"
+    } else {
+        "No " + serviceLabelFor(game) + " achievements"
+    }
 
 /**
  * The card shows a service name, an account and a count. A raw HTTP line is debugging detail, not
