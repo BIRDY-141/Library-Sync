@@ -32,7 +32,11 @@ enum class GamePlatform(
         id = "ea",
         displayName = "EA App",
         shortName = "EA",
-        isSupported = true,
+        // Off until EA offers a route that needs no client secret. EA's token endpoint rejects
+        // its desktop client without the secret, and a secret cannot ship inside an app: anyone
+        // who installs the APK can read it. The EA code stays here for the day a clean route
+        // exists; nothing in this build asks EA for anything.
+        isSupported = false,
     ),
     UBISOFT(
         id = "ubisoft",

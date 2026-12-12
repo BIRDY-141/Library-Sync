@@ -54,22 +54,10 @@ actual fun EaLoginDialog(
     var finished by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var statusText by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
-    val clientIdentity = remember {
-        runCatching {
-            context.assets.open("secrets.properties").bufferedReader().useLines { lines ->
-                val map = lines.mapNotNull { line ->
-                    val trimmed = line.trim()
-                    if (trimmed.isEmpty() || trimmed.startsWith("#") || !trimmed.contains("=")) {
-                        null
-                    } else {
-                        trimmed.substringBefore("=") to trimmed.substringAfter("=")
-                    }
-                }.toMap()
-                (map["ea.client.id"].orEmpty() to map["ea.client.secret"].orEmpty())
-            }
-        }.getOrDefault("" to "")
-    }
+    // No client identity ships in this build. EA's token endpoint rejects its desktop client
+    // without the secret, and a secret inside an APK is readable by anyone who installs it, so
+    // EA is off (see GamePlatform.EA) until there is a route that needs no secret.
+    val clientIdentity = "" to ""
     // EA's juno login refuses this client with "Service limitations apply". So sign in on EA's
     // normal web login first, then ask for the token with the session that page leaves behind.
     var askedForToken by remember { mutableStateOf(false) }
