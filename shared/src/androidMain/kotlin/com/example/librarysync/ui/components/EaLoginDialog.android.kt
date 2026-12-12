@@ -52,6 +52,8 @@ actual fun EaLoginDialog(
     onError: (String) -> Unit,
 ) {
     var finished by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var statusText by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val clientIdentity = remember {
         runCatching {
@@ -98,9 +100,17 @@ actual fun EaLoginDialog(
                         ConnectSheetHeader("EA")
                     }
                     TextButton(onClick = onDismiss) { Text("Cancel") }
+                    // Done is the completion path: if the redirect has not fired yet, ask EA for
+                    // the token from whatever session the page holds instead of doing nothing.
                     TextButton(
                         onClick = {
-                            if (!finished) onError("Not signed in yet. Finish signing in to EA first.")
+                            if (finished) {
+                                statusText = "Finishing the EA sign-in..."
+                            } else {
+                                statusText = "Checking the EA session on this page..."
+                                log("Done: asking EA for the token")
+                                webView?.loadUrl(EA_TOKEN_URL)
+                            }
                         },
                     ) {
                         Text("Done")
@@ -178,6 +188,12 @@ actual fun EaLoginDialog(
                                         log("signed in, asking for the token")
                                         view.loadUrl(EA_TOKEN_URL)
                                     }
+                                    if (current.contains("accounts.ea.com/connect/auth") && !finished) {
+                                        // The token request came back as a page: EA has no session
+                                        // to answer from yet, so say that instead of staying silent.
+                                        statusText = "EA has no signed-in session on this page yet. " +
+                                            "Sign in above, then tap Done again."
+                                    }
                                 }
 
                                 override fun onReceivedHttpError(
@@ -192,12 +208,27 @@ actual fun EaLoginDialog(
 
                             log("opening EA sign-in")
                             loadUrl(EA_PC_AUTH_URL)
+                            webView = this
                         }
                     },
                     onRelease = { it.destroy() },
                 )
 
                 LocalOnlyDisclaimer("EA")
+
+                statusText?.let { line ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                    ) {
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
 
                 if (logLines.isNotEmpty()) {
                     Surface(

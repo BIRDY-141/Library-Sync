@@ -332,6 +332,52 @@ class LibrarySyncViewModelTest {
     }
 
     @Test
+    fun gogDoneWithoutASessionClosesTheViewAndSaysWhy() = runTest(testDispatcher) {
+        val vm = LibrarySyncViewModel(
+            steamRepository = createMockSteamRepository(),
+            sessionStorage = InMemorySessionStorage(),
+        )
+        val collectJob = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        vm.openGogWebLogin()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.showGogWebLoginDialog)
+
+        // Done with no GOG session cookie: the view closes and the reason is on the screen, not
+        // hidden behind a dialog that stays open.
+        vm.reportGogWebLoginError("GOG has not finished signing you in yet.")
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.showGogWebLoginDialog)
+        assertEquals("GOG has not finished signing you in yet.", vm.uiState.value.errorMessage)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun eaDoneFailureClosesTheEaDialog() = runTest(testDispatcher) {
+        val vm = LibrarySyncViewModel(
+            steamRepository = createMockSteamRepository(),
+            sessionStorage = InMemorySessionStorage(),
+        )
+        val collectJob = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        vm.openEaLogin()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.showEaLoginDialog)
+
+        vm.reportEaLoginError("EA has no signed-in session on this page yet.")
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.showEaLoginDialog)
+        assertEquals("EA has no signed-in session on this page yet.", vm.uiState.value.errorMessage)
+
+        collectJob.cancel()
+    }
+
+    @Test
     fun steamOpenIdLoginVerifiesSyncsAndSortsLibrary() = runTest(testDispatcher) {
         val storage = InMemorySessionStorage()
         val vm = LibrarySyncViewModel(
