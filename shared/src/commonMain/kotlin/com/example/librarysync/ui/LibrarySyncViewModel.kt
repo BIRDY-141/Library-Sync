@@ -103,6 +103,7 @@ class LibrarySyncViewModel(
     private val selectedGameIdFlow = MutableStateFlow<String?>(null)
     private val isSyncingSteamFlow = MutableStateFlow(false)
     private val isSyncingGogFlow = MutableStateFlow(false)
+    private val isSyncingEaFlow = MutableStateFlow(false)
     private val showSteamLoginDialogFlow = MutableStateFlow(false)
     private val showGogLoginDialogFlow = MutableStateFlow(false)
     private val showGogWebLoginDialogFlow = MutableStateFlow(false)
@@ -166,6 +167,7 @@ class LibrarySyncViewModel(
         showEaLoginDialogFlow,
         eaDiagnosticsFlow,
         eaSessionFlow,
+        isSyncingEaFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val games = values[0] as? List<Game> ?: emptyList()
@@ -198,6 +200,7 @@ class LibrarySyncViewModel(
         val showEaLogin = values[19] as? Boolean ?: false
         val eaDiagnostics = values[20] as? String
         val eaSession = values[21] as? EaSession
+        val isSyncingEa = values[22] as? Boolean ?: false
 
         buildUiState(
             games = games,
@@ -221,6 +224,7 @@ class LibrarySyncViewModel(
             showEaLogin = showEaLogin,
             eaDiagnostics = eaDiagnostics,
             eaSession = eaSession,
+            isSyncingEa = isSyncingEa,
             errorMessage = errorMessage,
         )
     }.stateIn(
@@ -281,6 +285,7 @@ class LibrarySyncViewModel(
         eaDiagnostics: String? = null,
         eaSession: EaSession? = null,
         isSyncingUbisoft: Boolean = false,
+        isSyncingEa: Boolean = false,
         ubisoftDiagnostics: String? = null,
         ubisoftTwoFactorPending: Boolean = false,
         ubisoftTwoFactorHint: String? = null,
@@ -327,6 +332,7 @@ class LibrarySyncViewModel(
                     accountId = eaSession?.pid,
                     avatarUrl = eaSession?.avatarUrl,
                     lastSyncedLabel = eaSession?.lastSyncedLabel,
+                    isSyncing = isSyncingEa,
                 )
                 else -> PlatformConnection(platform = platform, isConnected = false)
             }
@@ -583,11 +589,18 @@ class LibrarySyncViewModel(
                       } catch (error: Throwable) {
                         eaDiagnosticsFlow.value = baseDiagnostics +
                             "; art failed: " + (error.message ?: "unknown error")
+                      } finally {
+                        // The indicator covers the art pass too: that is what made the sync feel
+                        // long, so it ends when the art does, not when the library lands.
+                        isSyncingEaFlow.value = false
                       }
                     }
+                } else {
+                    isSyncingEaFlow.value = false
                 }
             },
             onFailure = { error ->
+                isSyncingEaFlow.value = false
                 eaDiagnosticsFlow.value = "EA library read failed: " + (error.message ?: "unknown error")
                 if (error is EaSessionExpiredException) {
                     gamesFlow.update { current -> current.filterNot { GamePlatform.EA in it.platforms } }
@@ -955,11 +968,13 @@ class LibrarySyncViewModel(
             }
         } else if (platform == GamePlatform.EA) {
             val session = eaSessionFlow.value
+            if (isSyncingEaFlow.value) return
             if (session == null) {
                 openEaLogin()
                 return
             }
             viewModelScope.launch {
+                isSyncingEaFlow.value = true
                 errorMessageFlow.value = null
                 performEaSync(session)
             }

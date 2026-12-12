@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -161,6 +162,9 @@ fun GameCoverArt(
     var urlIndex by remember(candidateUrls) { mutableStateOf(0) }
     var reportedFailure by remember(candidateUrls) { mutableStateOf(false) }
     val currentUrl = candidateUrls.getOrNull(urlIndex)
+    // A tile that is fetching says so: a cover arrives a moment after the sync, and a blank tile
+    // in that moment reads as broken rather than loading.
+    var isLoading by remember(currentUrl) { mutableStateOf(currentUrl != null) }
 
     val request = remember(currentUrl, platformContext) {
         currentUrl?.let { url ->
@@ -243,6 +247,20 @@ fun GameCoverArt(
             }
         }
 
+        if (isLoading) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (compact) 6.dp else 12.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(if (compact) 14.dp else 18.dp),
+                    strokeWidth = 2.dp,
+                    color = contentColor.copy(alpha = 0.7f),
+                )
+            }
+        }
+
         if (request != null) {
             AsyncImage(
                 model = request,
@@ -250,6 +268,7 @@ fun GameCoverArt(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
                 onState = { state ->
+                    isLoading = state is AsyncImagePainter.State.Loading
                     if (state is AsyncImagePainter.State.Error) {
                         if (urlIndex < candidateUrls.lastIndex) {
                             urlIndex++
