@@ -614,6 +614,30 @@ class LibrarySyncViewModel(
         }
     }
 
+    /** EA's PC client login hands back a code; exchange it for the token the rest of EA uses. */
+    fun completeEaCode(code: String, clientId: String, clientSecret: String) {
+        if (isSyncingEaFlow.value) return
+        viewModelScope.launch {
+            isSyncingEaFlow.value = true
+            errorMessageFlow.value = null
+            eaRepository.exchangeCodeForToken(
+                code = code,
+                clientId = clientId,
+                clientSecret = clientSecret,
+                redirectUri = "qrc:///html/login_successful.html",
+            ).fold(
+                onSuccess = { token ->
+                    isSyncingEaFlow.value = false
+                    completeEaLogin(token)
+                },
+                onFailure = { throwable ->
+                    errorMessageFlow.value = throwable.message ?: "EA sign-in failed."
+                    isSyncingEaFlow.value = false
+                },
+            )
+        }
+    }
+
     fun openGogWebLogin() {
         showGogLoginDialogFlow.value = false
         showGogWebLoginDialogFlow.value = true

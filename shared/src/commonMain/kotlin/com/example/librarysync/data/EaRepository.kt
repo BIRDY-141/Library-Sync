@@ -7,6 +7,11 @@ import com.example.librarysync.domain.model.GamePlatform
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.Parameters
+import io.ktor.http.isSuccess
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.json.Json
@@ -49,6 +54,54 @@ class EaRepository(
         ignoreUnknownKeys = true
         isLenient = true
         coerceInputValues = true
+    }
+
+    /**
+     * Exchanges the authorization code the PC client login returns for an access token. The client
+     * identity comes from the git-ignored secrets file, never from the repo.
+     */
+    suspend fun exchangeCodeForToken(
+        code: String,
+        clientId: String,
+        clientSecret: String,
+        redirectUri: String,
+    ): Result<String> = runCatching {
+        if (code.isBlank()) throw Exception("EA returned without a code.")
+        if (clientId.isBlank() || clientSecret.isBlank()) {
+            throw Exception("EA's client identity is missing from this build.")
+        }
+        val response = client.post("https://accounts.ea.com/connect/token") {
+            setBody(
+                FormDataContent(
+                    Parameters.build {
+                        append("grant_type", "authorization_code")
+                        append("code", code)
+                        append("client_id", clientId)
+                        append("client_secret", clientSecret)
+                        append("redirect_uri", redirectUri)
+                    },
+                ),
+            )
+        }
+        val body = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            throw Exception("EA answered HTTP " + response.status.value + " on the token exchange.")
+        }
+        val markerIndex = body.indexOf("access_token")
+        val token = if (markerIndex >= 0) {
+            val colonIndex = body.indexOf(':', markerIndex)
+            val openQuote = if (colonIndex >= 0) body.indexOf('"', colonIndex + 1) else -1
+            val closeQuote = if (openQuote >= 0) body.indexOf('"', openQuote + 1) else -1
+            if (openQuote >= 0 && closeQuote > openQuote) {
+                body.substring(openQuote + 1, closeQuote)
+            } else {
+                ""
+            }
+        } else {
+            ""
+        }
+        if (token.isBlank()) throw Exception("EA's token exchange did not return an access token.")
+        token
     }
 
     suspend fun fetchIdentity(accessToken: String): Result<EaIdentity> = runCatching {
