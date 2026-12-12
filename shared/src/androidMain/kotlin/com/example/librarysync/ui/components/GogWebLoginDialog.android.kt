@@ -57,6 +57,12 @@ actual fun GogWebLoginDialog(
     onGogSignedIn: (cookies: String) -> Unit,
     onError: (String) -> Unit,
 ) {
+    // Done found a session: this view has done its job. Rendering nothing from here is the one
+    // close that does not depend on any state outside this composable, so the window cannot
+    // outlive the sign-in even if a state update is missed somewhere else.
+    var closing by remember { mutableStateOf(false) }
+    if (closing) return
+
     var webView by remember { mutableStateOf<WebView?>(null) }
     var statusText by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -112,6 +118,10 @@ actual fun GogWebLoginDialog(
                                         "the page above, sign in, then tap Done again."
                                 } else {
                                     statusText = "Found your GOG session. Reading your library..."
+                                    // Close from this side first, then start the sign-in, so the
+                                    // view is gone before any network work begins.
+                                    closing = true
+                                    onDismiss()
                                     onGogSignedIn(cookies)
                                 }
                             }
@@ -352,7 +362,14 @@ private fun readGogCookiesNow(): String {
 private fun collectGogCookies(): String {
     val manager = CookieManager.getInstance()
     val seen = LinkedHashMap<String, String>()
-    for (host in listOf("https://www.gog.com", "https://embed.gog.com", "https://login.gog.com")) {
+    for (host in listOf(
+        "https://www.gog.com",
+        "https://gog.com",
+        "https://embed.gog.com",
+        "https://login.gog.com",
+        "https://auth.gog.com",
+        "https://menu.gog.com",
+    )) {
         val raw = manager.getCookie(host) ?: continue
         for (pair in raw.split(";")) {
             val trimmed = pair.trim()
