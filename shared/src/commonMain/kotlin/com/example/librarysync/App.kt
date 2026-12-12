@@ -24,6 +24,7 @@ import com.example.librarysync.ui.components.GameDetailBottomSheet
 import com.example.librarysync.ui.components.EaLoginDialog
 import com.example.librarysync.ui.components.UbisoftLoginDialog
 import com.example.librarysync.ui.components.GogPasswordDialog
+import com.example.librarysync.ui.components.GogWebLoginDialog
 import com.example.librarysync.ui.components.SteamLoginDialog
 import com.example.librarysync.ui.screens.LibraryScreen
 import com.example.librarysync.ui.screens.SettingsScreen
@@ -147,10 +148,20 @@ fun App() {
                     )
                 }
 
+                if (state.showGogWebLoginDialog) {
+                    GogWebLoginDialog(
+                        onDismiss = viewModel::dismissGogWebLogin,
+                        onGogSignedIn = viewModel::completeGogLogin,
+                        onError = viewModel::reportSteamLoginError,
+                    )
+                }
+
                 if (state.showGogLoginDialog) {
                     GogPasswordDialog(
                         onDismiss = viewModel::dismissGogLogin,
                         onSubmit = viewModel::completeGogPasswordLogin,
+                        onSubmitCookie = viewModel::completeGogCookieLogin,
+                        onOpenWebSignIn = viewModel::openGogWebLogin,
                     )
                 }
 

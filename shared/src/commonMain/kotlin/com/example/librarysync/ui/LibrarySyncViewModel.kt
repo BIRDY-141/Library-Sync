@@ -51,6 +51,7 @@ data class LibraryUiState(
     val isSyncingAll: Boolean = false,
     val showSteamLoginDialog: Boolean = false,
     val showGogLoginDialog: Boolean = false,
+    val showGogWebLoginDialog: Boolean = false,
     val showEaLoginDialog: Boolean = false,
     val showUbisoftLoginDialog: Boolean = false,
     val ubisoftTwoFactorPending: Boolean = false,
@@ -97,6 +98,7 @@ class LibrarySyncViewModel(
     private val isSyncingGogFlow = MutableStateFlow(false)
     private val showSteamLoginDialogFlow = MutableStateFlow(false)
     private val showGogLoginDialogFlow = MutableStateFlow(false)
+    private val showGogWebLoginDialogFlow = MutableStateFlow(false)
     private val gogDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val eaSessionFlow = MutableStateFlow(initialPersisted.eaSession)
     private val showEaLoginDialogFlow = MutableStateFlow(false)
@@ -158,30 +160,40 @@ class LibrarySyncViewModel(
         ubisoftDiagnosticsFlow,
         ubisoftTwoFactorPendingFlow,
         ubisoftTwoFactorHintFlow,
+        showGogWebLoginDialogFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
-        val games = values[0] as List<Game>
-        val steamSession = values[1] as SteamSession?
-        val gogSession = values[2] as GogSession?
-        val destination = values[3] as AppDestination
-        val prefs = values[4] as UiPreferences
-        val selectedGameId = values[5] as String?
-        val isSyncingSteam = values[6] as Boolean
-        val isSyncingGog = values[7] as Boolean
-        val showSteamLogin = values[8] as Boolean
-        val errorMessage = values[9] as String?
-        val showGogLogin = values[10] as Boolean
-        val gogDiagnostics = values[11] as String?
-        val eaSession = values[12] as EaSession?
-        val showEaLogin = values[13] as Boolean
-        val isSyncingEa = values[14] as Boolean
-        val eaDiagnostics = values[15] as String?
-        val ubisoftSession = values[16] as UbisoftSession?
-        val showUbisoftLogin = values[17] as Boolean
-        val isSyncingUbisoft = values[18] as Boolean
-        val ubisoftDiagnostics = values[19] as String?
-        val ubisoftTwoFactorPending = values[20] as Boolean
-        val ubisoftTwoFactorHint = values[21] as String?
+        val games = values[0] as? List<Game> ?: emptyList()
+        val steamSession = values[1] as? SteamSession
+        val gogSession = values[2] as? GogSession
+        val destination = values[3] as? AppDestination ?: AppDestination.LIBRARY
+        val prefs = values[4] as? UiPreferences ?: UiPreferences(
+            selectedPlatforms = emptySet(),
+            sortOption = GameSortOption.RECENTLY_PLAYED,
+            viewMode = LibraryViewMode.CARDS,
+            searchQuery = "",
+            isSearchExpanded = false,
+            themeMode = ThemeMode.SYSTEM,
+            dynamicColor = true,
+        )
+        val selectedGameId = values[5] as? String
+        val isSyncingSteam = values[6] as? Boolean ?: false
+        val isSyncingGog = values[7] as? Boolean ?: false
+        val showSteamLogin = values[8] as? Boolean ?: false
+        val errorMessage = values[9] as? String
+        val showGogLogin = values[10] as? Boolean ?: false
+        val gogDiagnostics = values[11] as? String
+        val eaSession = values[12] as? EaSession
+        val showEaLogin = values[13] as? Boolean ?: false
+        val isSyncingEa = values[14] as? Boolean ?: false
+        val eaDiagnostics = values[15] as? String
+        val ubisoftSession = values[16] as? UbisoftSession
+        val showUbisoftLogin = values[17] as? Boolean ?: false
+        val isSyncingUbisoft = values[18] as? Boolean ?: false
+        val ubisoftDiagnostics = values[19] as? String
+        val ubisoftTwoFactorPending = values[20] as? Boolean ?: false
+        val ubisoftTwoFactorHint = values[21] as? String
+        val showGogWebLogin = values[22] as? Boolean ?: false
 
         buildUiState(
             games = games,
@@ -261,6 +273,7 @@ class LibrarySyncViewModel(
         eaDiagnostics: String? = null,
         ubisoftSession: UbisoftSession? = null,
         showUbisoftLogin: Boolean = false,
+        showGogWebLogin: Boolean = false,
         isSyncingUbisoft: Boolean = false,
         ubisoftDiagnostics: String? = null,
         ubisoftTwoFactorPending: Boolean = false,
@@ -368,6 +381,7 @@ class LibrarySyncViewModel(
             showGogLoginDialog = showGogLogin,
             showEaLoginDialog = showEaLogin,
             showUbisoftLoginDialog = showUbisoftLogin,
+            showGogWebLoginDialog = showGogWebLogin,
             ubisoftTwoFactorPending = ubisoftTwoFactorPending,
             ubisoftTwoFactorHint = ubisoftTwoFactorHint,
             errorMessage = errorMessage,
@@ -600,6 +614,15 @@ class LibrarySyncViewModel(
         }
     }
 
+    fun openGogWebLogin() {
+        showGogLoginDialogFlow.value = false
+        showGogWebLoginDialogFlow.value = true
+    }
+
+    fun dismissGogWebLogin() {
+        showGogWebLoginDialogFlow.value = false
+    }
+
     fun openGogLogin() {
         errorMessageFlow.value = null
         showGogLoginDialogFlow.value = true
@@ -630,6 +653,17 @@ class LibrarySyncViewModel(
                 },
             )
         }
+    }
+
+    /**
+     * A session he copied out of his own browser: accept the bare gog-al value as well as a full
+     * cookie string, so a single paste is enough.
+     */
+    fun completeGogCookieLogin(pasted: String) {
+        val trimmed = pasted.trim()
+        if (trimmed.isEmpty()) return
+        val cookie = if (trimmed.contains("=")) trimmed else "gog-al=" + trimmed
+        completeGogLogin(cookie)
     }
 
     fun completeGogLogin(cookies: String) {
