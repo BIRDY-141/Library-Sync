@@ -13,6 +13,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.delay
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.serialization.json.Json
@@ -135,8 +136,16 @@ class UbisoftRepository(
         // Ubisoft's socket service refuses any client it does not recognise, so achievements are
         // not read there. Its statscard does answer over plain HTTP, and each stat names itself,
         // so the earned count comes from the stat Ubisoft calls "Achievements Unlocked".
+        statscardWithStats = 0
+        statscardEmpty = 0
+        statscardFailed = 0
         val seenNames = linkedSetOf<String>()
-        val built = games.map { game ->
+        // A test server is not a game: it is the one row that always has fresh stats, so keeping
+        // it made a single-game count look like the whole library was failing.
+        val realGames = games.filterNot { SteamArtLookup.looksLikeTestBuild(it.name) }
+        val built = realGames.mapIndexed { index, game ->
+            // A burst of eleven statscards is what a rate limit would hit, so they are spaced.
+            if (index > 0) delay(250)
             val gameId = "ubisoft-" + game.spaceId
             val stats = runCatching { fetchStats(session, game.spaceId) }.getOrDefault(emptyList())
             for (stat in stats) seenNames += stat.name
@@ -164,8 +173,10 @@ class UbisoftRepository(
             )
         }
         lastSyncDiagnostics = "entitlements " + entitlements.size +
-            ", spaces " + spaceIds.size + ", games " + games.size +
+            ", spaces " + spaceIds.size + ", games " + built.size +
             ", with an achievement count " + built.count { it.unlockedAchievementsOverride != null } +
+            ", statscards: " + statscardWithStats + " with stats, " + statscardEmpty + " empty, " +
+            statscardFailed + " failed" +
             (if (seenNames.isEmpty()) {
                 "; statscard named no stats"
             } else {
@@ -268,20 +279,34 @@ class UbisoftRepository(
      * guess at which field holds them.
      */
     private suspend fun fetchStats(session: UbisoftSession, spaceId: String): List<UbiStat> {
-        val ids = listOfNotNull(session.profileId.takeIf { it.isNotBlank() }, "me").distinct()
-        for (id in ids) {
-            val response = client.get(
+        // One id, not two: the profile id is what a profile endpoint wants, and asking twice for
+        // every game without stats doubled the calls for nothing.
+        val id = session.profileId.takeIf { it.isNotBlank() } ?: "me"
+        val response = runCatching {
+            client.get(
                 "https://public-ubiservices.ubi.com/v1/profiles/$id/statscard?spaceId=$spaceId",
             ) {
                 sessionHeaders(session, "en-GB")
                 header("Ubi-SpaceId", spaceId)
             }
-            if (!response.status.isSuccess()) continue
-            val stats = parseStats(response.bodyAsText())
-            if (stats.isNotEmpty()) return stats
+        }.getOrNull()
+        if (response == null) {
+            statscardFailed++
+            return emptyList()
         }
-        return emptyList()
+        if (!response.status.isSuccess()) {
+            statscardFailed++
+            return emptyList()
+        }
+        val stats = parseStats(response.bodyAsText())
+        if (stats.isEmpty()) statscardEmpty++ else statscardWithStats++
+        return stats
     }
+
+    /** Per-sync tallies, so "one game of eleven" is a measured fact rather than a guess. */
+    private var statscardWithStats = 0
+    private var statscardEmpty = 0
+    private var statscardFailed = 0
 
     /**
      * The stat names and values out of a statscard payload. Each entry names itself in
