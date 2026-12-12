@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.librarysync.data.PersistedAppState
 import com.example.librarysync.data.SessionStorage
 import com.example.librarysync.data.SteamRepository
+import com.example.librarysync.data.EaRepository
+import com.example.librarysync.data.EaTokenProbe
 import com.example.librarysync.data.UbisoftRepository
 import com.example.librarysync.data.UbisoftSessionExpiredException
 import com.example.librarysync.data.UbisoftSignInResult
@@ -19,6 +21,7 @@ import com.example.librarysync.domain.model.LibraryViewMode
 import com.example.librarysync.domain.model.PlatformConnection
 import com.example.librarysync.domain.model.SteamLoginResult
 import com.example.librarysync.domain.model.SteamSession
+import com.example.librarysync.domain.model.EaSession
 import com.example.librarysync.domain.model.UbisoftSession
 import com.example.librarysync.domain.model.GogSession
 import com.example.librarysync.ui.theme.ThemeMode
@@ -48,6 +51,9 @@ data class LibraryUiState(
     val showSteamLoginDialog: Boolean = false,
     val showGogLoginDialog: Boolean = false,
     val showGogWebLoginDialog: Boolean = false,
+    val showEaLoginDialog: Boolean = false,
+    val eaDiagnostics: String? = null,
+    val eaSession: EaSession? = null,
     val showUbisoftLoginDialog: Boolean = false,
     // True while Ubisoft is being asked for a session, so the sign-in sheet can say it is working
     // instead of looking dead while the request is out.
@@ -74,6 +80,7 @@ class LibrarySyncViewModel(
     val steamRepository: SteamRepository = SteamRepository(),
     val gogRepository: GogRepository = GogRepository(),
     val ubisoftRepository: UbisoftRepository = UbisoftRepository(),
+    val eaRepository: EaRepository = EaRepository(),
     val gogPasswordLogin: com.example.librarysync.data.GogPasswordLogin =
         com.example.librarysync.data.GogPasswordLogin(),
     private val sessionStorage: SessionStorage = createPlatformSessionStorage(),
@@ -96,6 +103,9 @@ class LibrarySyncViewModel(
     private val showSteamLoginDialogFlow = MutableStateFlow(false)
     private val showGogLoginDialogFlow = MutableStateFlow(false)
     private val showGogWebLoginDialogFlow = MutableStateFlow(false)
+    private val showEaLoginDialogFlow = MutableStateFlow(false)
+    private val eaDiagnosticsFlow = MutableStateFlow<String?>(null)
+    private val eaSessionFlow = MutableStateFlow(initialPersisted.eaSession)
     private val gogDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val ubisoftSessionFlow = MutableStateFlow(initialPersisted.ubisoftSession)
     private val showUbisoftLoginDialogFlow = MutableStateFlow(false)
@@ -150,6 +160,9 @@ class LibrarySyncViewModel(
         ubisoftTwoFactorPendingFlow,
         ubisoftTwoFactorHintFlow,
         showGogWebLoginDialogFlow,
+        showEaLoginDialogFlow,
+        eaDiagnosticsFlow,
+        eaSessionFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val games = values[0] as? List<Game> ?: emptyList()
@@ -179,6 +192,9 @@ class LibrarySyncViewModel(
         val ubisoftTwoFactorPending = values[16] as? Boolean ?: false
         val ubisoftTwoFactorHint = values[17] as? String
         val showGogWebLogin = values[18] as? Boolean ?: false
+        val showEaLogin = values[19] as? Boolean ?: false
+        val eaDiagnostics = values[20] as? String
+        val eaSession = values[21] as? EaSession
 
         buildUiState(
             games = games,
@@ -199,6 +215,9 @@ class LibrarySyncViewModel(
             ubisoftTwoFactorPending = ubisoftTwoFactorPending,
             ubisoftTwoFactorHint = ubisoftTwoFactorHint,
             showGogWebLogin = showGogWebLogin,
+            showEaLogin = showEaLogin,
+            eaDiagnostics = eaDiagnostics,
+            eaSession = eaSession,
             errorMessage = errorMessage,
         )
     }.stateIn(
@@ -211,6 +230,7 @@ class LibrarySyncViewModel(
             // A connected Ubisoft account is shown as connected on the first frame too, not only
             // after the state flows have combined.
             ubisoftSession = initialPersisted.ubisoftSession,
+            eaSession = initialPersisted.eaSession,
             destination = AppDestination.LIBRARY,
             prefs = UiPreferences(
                 selectedPlatforms = emptySet(),
@@ -254,6 +274,9 @@ class LibrarySyncViewModel(
         ubisoftSession: UbisoftSession? = null,
         showUbisoftLogin: Boolean = false,
         showGogWebLogin: Boolean = false,
+        showEaLogin: Boolean = false,
+        eaDiagnostics: String? = null,
+        eaSession: EaSession? = null,
         isSyncingUbisoft: Boolean = false,
         ubisoftDiagnostics: String? = null,
         ubisoftTwoFactorPending: Boolean = false,
@@ -292,6 +315,14 @@ class LibrarySyncViewModel(
                     avatarUrl = ubisoftSession?.avatarUrl,
                     lastSyncedLabel = ubisoftSession?.lastSyncedLabel,
                     isSyncing = isSyncingUbisoft,
+                )
+                GamePlatform.EA -> PlatformConnection(
+                    platform = platform,
+                    diagnostics = eaDiagnostics,
+                    isConnected = eaSession != null,
+                    accountHandle = eaSession?.displayName,
+                    accountId = eaSession?.pid,
+                    lastSyncedLabel = eaSession?.lastSyncedLabel,
                 )
                 else -> PlatformConnection(platform = platform, isConnected = false)
             }
@@ -357,6 +388,9 @@ class LibrarySyncViewModel(
             isSyncingUbisoft = isSyncingUbisoft,
             ubisoftSession = ubisoftSession,
             showGogWebLoginDialog = showGogWebLogin,
+            showEaLoginDialog = showEaLogin,
+            eaDiagnostics = eaDiagnostics,
+            eaSession = eaSession,
             ubisoftTwoFactorPending = ubisoftTwoFactorPending,
             ubisoftTwoFactorHint = ubisoftTwoFactorHint,
             errorMessage = errorMessage,
@@ -372,6 +406,7 @@ class LibrarySyncViewModel(
                 steamSession = steamSessionFlow.value,
                 gogSession = gogSessionFlow.value,
                 ubisoftSession = ubisoftSessionFlow.value,
+                eaSession = eaSessionFlow.value,
                 games = gamesFlow.value,
                 themeMode = themeModeFlow.value,
                 dynamicColor = dynamicColorFlow.value,
@@ -573,6 +608,53 @@ class LibrarySyncViewModel(
 
     fun dismissGogWebLogin() {
         showGogWebLoginDialogFlow.value = false
+    }
+
+    fun openEaLogin() {
+        errorMessageFlow.value = null
+        showEaLoginDialogFlow.value = true
+    }
+
+    fun dismissEaLogin() {
+        showEaLoginDialogFlow.value = false
+    }
+
+    /**
+     * What EA's own page left behind, handed over by the browser view.
+     *
+     * This is the whole EA experiment: take whatever the page kept, ask EA's gateway whether the
+     * token is worth anything, and put the answer on the card. Nothing is read from EA's library
+     * on the strength of a guess, and nothing here pretends EA works before EA says it does.
+     */
+    fun completeEaEvidence(url: String, storageJson: String, cookies: String) {
+        viewModelScope.launch {
+            val fromUrl = EaTokenProbe.tokenFromUrl(url)
+            val fromStorage = EaTokenProbe.tokensFromStorage(storageJson)
+            val token = fromUrl ?: fromStorage.entries.firstOrNull()?.value
+            val source = when {
+                fromUrl != null -> "the address"
+                fromStorage.isNotEmpty() -> "page storage"
+                else -> null
+            }
+            val cookiesSeen = EaTokenProbe.cookieNames(cookies)
+            val seenLine = EaTokenProbe.describe(url, fromStorage.size, source) +
+                ", cookies " + cookiesSeen.size +
+                (if (cookiesSeen.isEmpty()) "" else " (" + cookiesSeen.joinToString(",") + ")")
+            if (token.isNullOrBlank()) {
+                eaDiagnosticsFlow.value = seenLine
+                return@launch
+            }
+            val probe = eaRepository.probeToken(token)
+            eaDiagnosticsFlow.value = seenLine + " - " + probe.verdict
+            if (probe.status in 200..299) {
+                eaSessionFlow.value = EaSession(
+                    accessToken = token,
+                    lastSyncedLabel = "Never",
+                )
+                persistCurrentState()
+                showEaLoginDialogFlow.value = false
+            }
+        }
     }
 
     /**

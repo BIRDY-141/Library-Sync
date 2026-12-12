@@ -85,6 +85,7 @@ fun SettingsScreen(
     onOpenSteamLogin: () -> Unit,
     onOpenGogLogin: () -> Unit,
     onOpenUbisoftLogin: () -> Unit,
+    onOpenEaLogin: () -> Unit,
     onUpdateSteamApiKey: (String) -> Unit,
     onSyncPlatform: (GamePlatform) -> Unit,
     onSyncAll: () -> Unit,
@@ -223,6 +224,7 @@ fun SettingsScreen(
                         when (connection.platform) {
                             GamePlatform.GOG -> onOpenGogLogin()
                             GamePlatform.UBISOFT -> onOpenUbisoftLogin()
+                            GamePlatform.EA -> onOpenEaLogin()
                             else -> onOpenSteamLogin()
                         }
                     },
@@ -440,6 +442,8 @@ private fun PlatformConnectionCard(
                                 "Sign in with your GOG account"
                             } else if (platform == GamePlatform.UBISOFT) {
                                 "Sign in with your Ubisoft account"
+                            } else if (platform == GamePlatform.EA) {
+                                "Sign in on EA's own page in the app"
                             } else {
                                 "Not connected yet"
                             },
@@ -541,7 +545,8 @@ private fun PlatformConnectionCard(
                     // connection.
                     val canSignIn = platform == GamePlatform.STEAM ||
                         platform == GamePlatform.GOG ||
-                        platform == GamePlatform.UBISOFT
+                        platform == GamePlatform.UBISOFT ||
+                        platform == GamePlatform.EA
                     Button(
                         onClick = onConnect,
                         modifier = Modifier.fillMaxWidth(),
@@ -558,6 +563,7 @@ private fun PlatformConnectionCard(
                                 GamePlatform.STEAM -> "Sign in with Steam"
                                 GamePlatform.GOG -> "Sign in with GOG"
                                 GamePlatform.UBISOFT -> "Sign in with Ubisoft"
+                                GamePlatform.EA -> "Try signing in with EA"
                                 else -> "Coming soon"
                             },
                         )

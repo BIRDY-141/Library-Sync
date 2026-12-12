@@ -21,6 +21,7 @@ import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.example.librarysync.domain.model.AppDestination
 import com.example.librarysync.ui.LibrarySyncViewModel
 import com.example.librarysync.ui.components.GameDetailBottomSheet
+import com.example.librarysync.ui.components.EaLoginDialog
 import com.example.librarysync.ui.components.UbisoftLoginDialog
 import com.example.librarysync.ui.components.GogPasswordDialog
 import com.example.librarysync.ui.components.GogWebLoginDialog
@@ -110,6 +111,7 @@ fun App() {
                                 onOpenSteamLogin = viewModel::openSteamLogin,
                                 onOpenGogLogin = viewModel::openGogLogin,
                                 onOpenUbisoftLogin = viewModel::openUbisoftLogin,
+                                onOpenEaLogin = viewModel::openEaLogin,
                                 onUpdateSteamApiKey = viewModel::updateSteamApiKey,
                                 onSyncPlatform = viewModel::syncPlatform,
                                 onSyncAll = viewModel::syncAllConnected,
@@ -136,6 +138,13 @@ fun App() {
                         onDismiss = viewModel::dismissUbisoftLogin,
                         onSubmit = viewModel::completeUbisoftLogin,
                         onSubmitCode = viewModel::completeUbisoftTwoFactor,
+                    )
+                }
+
+                if (state.showEaLoginDialog) {
+                    EaLoginDialog(
+                        onDismiss = viewModel::dismissEaLogin,
+                        onEvidence = viewModel::completeEaEvidence,
                     )
                 }
 

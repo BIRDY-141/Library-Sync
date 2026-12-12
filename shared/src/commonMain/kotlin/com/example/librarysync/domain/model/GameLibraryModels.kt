@@ -32,11 +32,11 @@ enum class GamePlatform(
         id = "ea",
         displayName = "EA App",
         shortName = "EA",
-        // Off until EA offers a route that needs no client secret. EA's token endpoint rejects
-        // its desktop client without the secret, and a secret cannot ship inside an app: anyone
-        // who installs the APK can read it. The EA code stays here for the day a clean route
-        // exists; nothing in this build asks EA for anything.
-        isSupported = false,
+        // An experiment, and the only EA route that ships no secret: sign in on EA's own page in
+        // the app's browser view, because EA has no endpoint that takes an email and a password
+        // and refuses every token request without their client identity. The card reports what
+        // EA's page actually left behind, and no library is read on a guess.
+        isSupported = true,
     ),
     UBISOFT(
         id = "ubisoft",
@@ -144,6 +144,19 @@ data class GogSession(
     // The gog.com web session cookies from the in-app sign-in. GOG has no OAuth client for
     // third-party apps, so this session is what authorizes the library calls.
     val cookies: String? = null,
+    val lastSyncedLabel: String? = null,
+)
+
+/**
+ * What the EA experiment managed to keep. It is deliberately small: a token if the page handed one
+ * over, and the identity EA reported for it. No library, no playtime, no achievements until EA
+ * lets an outside app read them.
+ */
+@Serializable
+data class EaSession(
+    val accessToken: String = "",
+    val displayName: String? = null,
+    val pid: String? = null,
     val lastSyncedLabel: String? = null,
 )
 
