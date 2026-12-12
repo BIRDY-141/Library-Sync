@@ -6,6 +6,7 @@ import com.example.librarysync.data.PersistedAppState
 import com.example.librarysync.data.SessionStorage
 import com.example.librarysync.data.SteamRepository
 import com.example.librarysync.data.EaRepository
+import com.example.librarysync.data.EaSessionExpiredException
 import com.example.librarysync.data.EaTokenProbe
 import com.example.librarysync.data.UbisoftRepository
 import com.example.librarysync.data.UbisoftSessionExpiredException
@@ -463,6 +464,30 @@ class LibrarySyncViewModel(
         errorMessageFlow.value = null
     }
 
+    private suspend fun performEaSync(session: EaSession) {
+        val existingFavorites = gamesFlow.value.filter { it.isFavorite }.map { it.id }.toSet()
+        eaRepository.syncLibrary(session = session, existingFavorites = existingFavorites).fold(
+            onSuccess = { eaGames ->
+                gamesFlow.update { current ->
+                    val others = current.filterNot { GamePlatform.EA in it.platforms }
+                    others + eaGames
+                }
+                eaSessionFlow.value = session.copy(lastSyncedLabel = "Just now")
+                eaDiagnosticsFlow.value = (eaRepository.lastSyncDiagnostics ?: "EA library read") +
+                    ", games " + eaGames.size
+                persistCurrentState()
+            },
+            onFailure = { error ->
+                eaDiagnosticsFlow.value = "EA library read failed: " + (error.message ?: "unknown error")
+                if (error is EaSessionExpiredException) {
+                    gamesFlow.update { current -> current.filterNot { GamePlatform.EA in it.platforms } }
+                    eaSessionFlow.value = null
+                    persistCurrentState()
+                }
+            },
+        )
+    }
+
     private suspend fun performGogSync(session: GogSession) {
         val existingFavorites = gamesFlow.value.filter { it.isFavorite }.map { it.id }.toSet()
         
@@ -647,11 +672,18 @@ class LibrarySyncViewModel(
             val probe = eaRepository.probeToken(token)
             eaDiagnosticsFlow.value = seenLine + " - " + probe.verdict
             if (probe.status in 200..299) {
-                eaSessionFlow.value = EaSession(
+                // The token works, so ask EA who it belongs to, then read the library with it.
+                val identity = eaRepository.fetchIdentity(token).getOrNull()
+                val session = EaSession(
                     accessToken = token,
+                    pid = identity?.pid.orEmpty(),
+                    personaId = identity?.personaId.orEmpty(),
+                    displayName = identity?.eaId,
                     lastSyncedLabel = "Never",
                 )
+                eaSessionFlow.value = session
                 persistCurrentState()
+                performEaSync(session)
                 // The sheet stays open on purpose: the verdict is written in its strip, and the
                 // card is behind it. He closes it when he has read the line.
             }
@@ -800,6 +832,16 @@ class LibrarySyncViewModel(
                 errorMessageFlow.value = null
                 performUbisoftSync(session)
             }
+        } else if (platform == GamePlatform.EA) {
+            val session = eaSessionFlow.value
+            if (session == null) {
+                openEaLogin()
+                return
+            }
+            viewModelScope.launch {
+                errorMessageFlow.value = null
+                performEaSync(session)
+            }
         } else if (platform == GamePlatform.GOG) {
             val session = gogSessionFlow.value
             if (isSyncingGogFlow.value) return
@@ -910,6 +952,11 @@ class LibrarySyncViewModel(
                 gogSessionFlow.value = null
                 gogDiagnosticsFlow.value = null
                 gamesFlow.update { current -> current.filterNot { GamePlatform.GOG in it.platforms } }
+            }
+            GamePlatform.EA -> {
+                eaSessionFlow.value = null
+                eaDiagnosticsFlow.value = null
+                gamesFlow.update { current -> current.filterNot { GamePlatform.EA in it.platforms } }
             }
             else -> return
         }

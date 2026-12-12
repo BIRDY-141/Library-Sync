@@ -155,8 +155,9 @@ data class GogSession(
 @Serializable
 data class EaSession(
     val accessToken: String = "",
+    val pid: String = "",
+    val personaId: String = "",
     val displayName: String? = null,
-    val pid: String? = null,
     val lastSyncedLabel: String? = null,
 )
 
