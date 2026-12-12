@@ -7,6 +7,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -75,11 +76,9 @@ actual fun EaLoginDialog(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = "Sign in to EA",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(8.dp).weight(1f),
-                    )
+                    Box(modifier = Modifier.padding(8.dp).weight(1f)) {
+                        ConnectSheetHeader("EA")
+                    }
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     TextButton(
                         onClick = {
@@ -161,12 +160,14 @@ actual fun EaLoginDialog(
                                 }
                             }
 
-                            log("opening ea.com login")
-                            loadUrl(EA_LOGIN_URL)
+                            log("opening EA sign-in")
+                            loadUrl(EA_AUTH_URL)
                         }
                     },
                     onRelease = { it.destroy() },
                 )
+
+                LocalOnlyDisclaimer("EA")
 
                 if (logLines.isNotEmpty()) {
                     Surface(

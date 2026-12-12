@@ -45,7 +45,7 @@ fun UbisoftLoginDialog(
     if (twoFactorPending) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Ubisoft verification code") },
+            title = { ConnectSheetHeader("Ubisoft") },
             text = {
                 Column {
                     Text(
@@ -80,14 +80,11 @@ fun UbisoftLoginDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Ubisoft Connect") },
+        title = { ConnectSheetHeader("Ubisoft") },
         text = {
             Column {
-                Text(
-                    text = "Ubisoft has no app sign-in for outside apps, so your email and password go straight to Ubisoft once and only the session ticket is kept.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(12.dp))
+                LocalOnlyDisclaimer("Ubisoft")
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
