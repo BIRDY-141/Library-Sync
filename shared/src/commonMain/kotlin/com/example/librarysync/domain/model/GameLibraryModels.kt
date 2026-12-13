@@ -252,9 +252,10 @@ enum class GameSortOption(val label: String) {
 }
 
 @Serializable
-enum class LibraryViewMode {
-    CARDS,
-    COMPACT,
+enum class LibraryViewMode(val label: String, val description: String) {
+    CARDS("Standard", "Full-width cards"),
+    COMPACT("Compact", "Dense rows, one game per line"),
+    HORIZONTAL("Horizontal", "Two cards side by side"),
 }
 
 enum class AppDestination {

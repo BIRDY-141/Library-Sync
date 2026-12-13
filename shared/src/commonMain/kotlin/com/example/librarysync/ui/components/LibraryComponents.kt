@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -285,6 +286,9 @@ fun GameCoverArt(
     }
 }
 
+/** Tall enough that the wave's amplitude stays inside the measured layout. */
+private val WAVE_BOX_HEIGHT = 24.dp
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveGameCard(
@@ -385,7 +389,7 @@ fun ExpressiveGameCard(
             // title, badge, last-played line and achievement row stacked tight. Each step now
             // has its own gap, and the bottom padding keeps the progress wave off the edge.
             Column(
-                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 28.dp),
+                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -466,16 +470,24 @@ fun ExpressiveGameCard(
                             )
                         }
 
-                        LinearWavyProgressIndicator(
-                            progress = { animatedProgress },
-                            modifier = Modifier.fillMaxWidth().height(11.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            stroke = Stroke(width = strokePx, cap = StrokeCap.Round),
-                            trackStroke = Stroke(width = trackStrokePx, cap = StrokeCap.Round),
-                            amplitude = { p -> if (p > 0f && p < 1f) 0.5f else 0f },
-                            wavelength = WavyProgressIndicatorDefaults.LinearDeterminateWavelength,
-                        )
+                        // The wave draws past its own 11dp box, which is why the card used to end
+                        // on the wave however much padding it was given. This box holds the
+                        // drawing, so the padding below it is real space.
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(WAVE_BOX_HEIGHT),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LinearWavyProgressIndicator(
+                                progress = { animatedProgress },
+                                modifier = Modifier.fillMaxWidth().height(11.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                stroke = Stroke(width = strokePx, cap = StrokeCap.Round),
+                                trackStroke = Stroke(width = trackStrokePx, cap = StrokeCap.Round),
+                                amplitude = { p -> if (p > 0f && p < 1f) 0.5f else 0f },
+                                wavelength = WavyProgressIndicatorDefaults.LinearDeterminateWavelength,
+                            )
+                        }
                     }
                 } else if (showsAchievements(game) && achievementsLine(game).isNotBlank()) {
                     Row(
@@ -623,6 +635,83 @@ fun CompactGameRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Half-width card for the two-column layout: a poster-shaped cover, the title, the service badge
+ * and the playtime. No achievement row, because at this width a bar and a count would crowd the
+ * title; a game with no art or no playtime keeps the same shape and simply shows less.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun HorizontalGameCard(
+    game: Game,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onCoverError: () -> Unit = {},
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        onClick = onClick,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(3f / 4f),
+            ) {
+                GameCoverArt(
+                    game = game,
+                    modifier = Modifier.fillMaxSize(),
+                    compact = true,
+                    onCoverError = onCoverError,
+                )
+            }
+
+            Column(
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Two lines are always reserved, so a short title and a long one still leave the
+                // badge and the pill on the same line across the row.
+                Text(
+                    text = game.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    game.platforms.forEach { platform ->
+                        PlatformBadge(platform = platform, compact = true)
+                    }
+                    if (showsPlaytime(game)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = game.formattedPlaytime,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

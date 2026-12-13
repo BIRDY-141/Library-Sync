@@ -443,8 +443,9 @@ class LibrarySyncViewModel(
         sortOptionFlow.value = option
     }
 
-    fun setCompactMode(compact: Boolean) {
-        viewModeFlow.value = if (compact) LibraryViewMode.COMPACT else LibraryViewMode.CARDS
+    /** One entry point for the library layout, so a new mode cannot miss the save. */
+    fun setViewMode(mode: LibraryViewMode) {
+        viewModeFlow.value = mode
         persistCurrentState()
     }
 

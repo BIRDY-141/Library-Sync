@@ -33,8 +33,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,7 +87,7 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
-    onSetCompactMode: (Boolean) -> Unit,
+    onSetViewMode: (LibraryViewMode) -> Unit,
     onOpenSteamLogin: () -> Unit,
     onOpenGogLogin: () -> Unit,
     onOpenUbisoftLogin: () -> Unit,
@@ -314,29 +317,19 @@ fun SettingsScreen(
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = "Compact Library List",
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    text = "Show denser game rows instead of full cards",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Switch(
-                                checked = state.viewMode == LibraryViewMode.COMPACT,
-                                onCheckedChange = onSetCompactMode,
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Library layout",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = "How the library draws your games",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            LibraryLayoutDropdown(
+                                selected = state.viewMode,
+                                onSelect = onSetViewMode,
                             )
                         }
                     }
@@ -678,4 +671,58 @@ private fun SteamApiKeyDialog(
             }
         },
     )
+}
+
+/**
+ * The library layout picker. A dropdown rather than a switch, because there are three ways to
+ * draw the library now and a switch can only say "two".
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryLayoutDropdown(
+    selected: LibraryViewMode,
+    onSelect: (LibraryViewMode) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+    ) {
+        OutlinedTextField(
+            value = selected.label,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Layout") },
+            supportingText = { Text(selected.description) },
+            trailingIcon = {
+                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+            },
+            modifier = Modifier
+                .menuAnchor()
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            LibraryViewMode.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(text = mode.label, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = mode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    onClick = {
+                        onSelect(mode)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
 }

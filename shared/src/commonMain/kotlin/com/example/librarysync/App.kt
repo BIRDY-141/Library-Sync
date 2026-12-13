@@ -107,7 +107,7 @@ fun App() {
                                 onNavigateBack = { viewModel.setDestination(AppDestination.LIBRARY) },
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetDynamicColor = viewModel::setDynamicColor,
-                                onSetCompactMode = viewModel::setCompactMode,
+                                onSetViewMode = viewModel::setViewMode,
                                 onOpenSteamLogin = viewModel::openSteamLogin,
                                 onOpenGogLogin = viewModel::openGogLogin,
                                 onOpenUbisoftLogin = viewModel::openUbisoftLogin,
