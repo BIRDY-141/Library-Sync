@@ -365,26 +365,6 @@ private fun PlatformConnectionCard(
 ) {
     val platform = connection.platform
     val avatarShape = MaterialShapes.Cookie7Sided.toShape()
-    var showDetails by remember { mutableStateOf(false) }
-
-    if (showDetails) {
-        AlertDialog(
-            onDismissRequest = { showDetails = false },
-            title = { Text(platform.displayName) },
-            text = {
-                Text(
-                    text = connection.diagnostics?.takeIf { it.isNotBlank() }
-                        ?: "No sync details yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showDetails = false }) { Text("Close") }
-            },
-        )
-    }
-
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -493,7 +473,6 @@ private fun PlatformConnectionCard(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.clickable { showDetails = true },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),

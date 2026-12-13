@@ -48,7 +48,7 @@ fun cardFailureLine(diagnostics: String?): String? {
         syncPart.contains("expired", ignoreCase = true)
     // A login that lapsed overnight is not a failed sync: say what he can do about it.
     if (syncPart.contains("expired", ignoreCase = true)) return "Session expired. Sign in again."
-    return if (looksFailed) "Last sync did not finish. Tap the status to see why." else null
+    return if (looksFailed) "Last sync did not finish." else null
 }
 
 /**

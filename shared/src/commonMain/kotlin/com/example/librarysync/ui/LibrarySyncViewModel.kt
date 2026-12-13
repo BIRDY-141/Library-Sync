@@ -112,6 +112,10 @@ class LibrarySyncViewModel(
     // Set only by the quiet session refresh on launch, so a stale login shows on its own card
     // without a banner and without a sync.
     private val steamDiagnosticsFlow = MutableStateFlow<String?>(null)
+
+    // A sync the app starts by itself on launch never raises the banner: its failure belongs on
+    // the platform's own card, where it can say "sign in again" without taking over the screen.
+    private var quietLaunchSync = false
     private val eaSessionFlow = MutableStateFlow(initialPersisted.eaSession)
     private val gogDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val ubisoftSessionFlow = MutableStateFlow(initialPersisted.ubisoftSession)
@@ -271,7 +275,8 @@ class LibrarySyncViewModel(
         val needsAchievementSync = persistedGames.isEmpty() ||
             persistedGames.any { it.totalAchievementsOverride == null }
         if (persistedSession != null && needsAchievementSync) {
-            syncAllConnected()
+            quietLaunchSync = true
+            syncAllConnectedInternal()
         }
     }
 
@@ -311,6 +316,20 @@ class LibrarySyncViewModel(
                     if (looksExpired(error.message)) eaDiagnosticsFlow.value = "session expired"
                 }
             }
+        }
+    }
+
+    private fun reportSyncFailure(platform: GamePlatform, message: String) {
+        if (!quietLaunchSync) {
+            errorMessageFlow.value = message
+            return
+        }
+        when (platform) {
+            GamePlatform.STEAM -> steamDiagnosticsFlow.value = message
+            GamePlatform.GOG -> gogDiagnosticsFlow.value = message
+            GamePlatform.UBISOFT -> ubisoftDiagnosticsFlow.value = message
+            GamePlatform.EA -> eaDiagnosticsFlow.value = message
+            else -> Unit
         }
     }
 
@@ -697,7 +716,7 @@ class LibrarySyncViewModel(
                     persistCurrentState()
                 }
                 gogDiagnosticsFlow.value = gogRepository.lastSyncDiagnostics
-                errorMessageFlow.value = "Failed to sync GOG: ${error.message}"
+                reportSyncFailure(GamePlatform.GOG, "Failed to sync GOG: ${error.message}")
             }
         )
         isSyncingGogFlow.value = false
@@ -1003,6 +1022,11 @@ class LibrarySyncViewModel(
     }
 
     fun syncPlatform(platform: GamePlatform) {
+        quietLaunchSync = false
+        syncPlatformInternal(platform)
+    }
+
+    private fun syncPlatformInternal(platform: GamePlatform) {
         if (platform == GamePlatform.STEAM) {
             val session = steamSessionFlow.value ?: return
             if (isSyncingSteamFlow.value) return
@@ -1132,19 +1156,28 @@ class LibrarySyncViewModel(
                     persistCurrentState()
                 }
                 ubisoftDiagnosticsFlow.value = ubisoftRepository.lastSyncDiagnostics
-                errorMessageFlow.value = "Failed to sync Ubisoft: " + (error.message ?: "unknown error")
+                reportSyncFailure(
+                    GamePlatform.UBISOFT,
+                    "Failed to sync Ubisoft: " + (error.message ?: "unknown error"),
+                )
             },
         )
         isSyncingUbisoftFlow.value = false
     }
 
     fun syncAllConnected() {
+        // Anything the user asked for may still surface its failure in the banner.
+        quietLaunchSync = false
+        syncAllConnectedInternal()
+    }
+
+    private fun syncAllConnectedInternal() {
         val steam = steamSessionFlow.value
         val gog = gogSessionFlow.value
         
-        if (steam != null) syncPlatform(GamePlatform.STEAM)
-        if (gog != null) syncPlatform(GamePlatform.GOG)
-        if (ubisoftSessionFlow.value != null) syncPlatform(GamePlatform.UBISOFT)
+        if (steam != null) syncPlatformInternal(GamePlatform.STEAM)
+        if (gog != null) syncPlatformInternal(GamePlatform.GOG)
+        if (ubisoftSessionFlow.value != null) syncPlatformInternal(GamePlatform.UBISOFT)
     }
 
     private suspend fun performSteamSync(session: SteamSession) {
@@ -1185,7 +1218,10 @@ class LibrarySyncViewModel(
                 persistCurrentState()
             },
             onFailure = { throwable ->
-                errorMessageFlow.value = throwable.message ?: "Failed to sync Steam library."
+                reportSyncFailure(
+                    GamePlatform.STEAM,
+                    throwable.message ?: "Failed to sync Steam library.",
+                )
             },
         )
         isSyncingSteamFlow.value = false
