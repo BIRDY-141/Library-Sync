@@ -66,6 +66,9 @@ data class Achievement(
     val isRare: Boolean get() = rarityPercent in 0.01f..15f
 }
 
+/** Finds the app id inside any Steam art URL (header, capsule, library). */
+private val STEAM_ART_URL = Regex("/steam/apps/(\\d+)/")
+
 @Serializable
 data class Game(
     val id: String,
@@ -149,7 +152,10 @@ data class Game(
      */
     val portraitArtUrl: String?
         get() {
-            val appId = steamAppId
+            // A Steam row knows its app id. A Ubisoft or EA row whose art was matched from Steam
+            // carries the header URL, which names the same app, so the portrait capsule exists
+            // for it too.
+            val appId = steamAppId ?: STEAM_ART_URL.find(coverUrl.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
             if (appId != null) {
                 return "https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/library_600x900.jpg"
             }

@@ -57,6 +57,8 @@ data class LibraryUiState(
     val eaDiagnostics: String? = null,
     val eaSession: EaSession? = null,
     val showUbisoftLoginDialog: Boolean = false,
+    // The address of Ubisoft's own sign-in page, once it is known.
+    val ubisoftLoginUrl: String? = null,
     // True while Ubisoft is being asked for a session, so the sign-in sheet can say it is working
     // instead of looking dead while the request is out.
     val isSyncingUbisoft: Boolean = false,
@@ -120,6 +122,7 @@ class LibrarySyncViewModel(
     private val gogDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val ubisoftSessionFlow = MutableStateFlow(initialPersisted.ubisoftSession)
     private val showUbisoftLoginDialogFlow = MutableStateFlow(false)
+    private val ubisoftLoginUrlFlow = MutableStateFlow<String?>(null)
     private val ubisoftTwoFactorPendingFlow = MutableStateFlow(false)
     private val ubisoftTwoFactorHintFlow = MutableStateFlow<String?>(null)
     private var pendingUbisoftTwoFactorTicket: String? = null
@@ -166,6 +169,7 @@ class LibrarySyncViewModel(
         gogDiagnosticsFlow,
         ubisoftSessionFlow,
         showUbisoftLoginDialogFlow,
+        ubisoftLoginUrlFlow,
         isSyncingUbisoftFlow,
         ubisoftDiagnosticsFlow,
         ubisoftTwoFactorPendingFlow,
@@ -176,6 +180,7 @@ class LibrarySyncViewModel(
         eaSessionFlow,
         isSyncingEaFlow,
         steamDiagnosticsFlow,
+        ubisoftLoginUrlFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val games = values[0] as? List<Game> ?: emptyList()
@@ -210,6 +215,7 @@ class LibrarySyncViewModel(
         val eaSession = values[21] as? EaSession
         val isSyncingEa = values[22] as? Boolean ?: false
         val steamDiagnostics = values[23] as? String
+        val ubisoftLoginUrl = values[24] as? String
 
         buildUiState(
             games = games,
@@ -235,6 +241,7 @@ class LibrarySyncViewModel(
             eaSession = eaSession,
             isSyncingEa = isSyncingEa,
             steamDiagnostics = steamDiagnostics,
+            ubisoftLoginUrl = ubisoftLoginUrl,
             errorMessage = errorMessage,
         )
     }.stateIn(
@@ -362,6 +369,7 @@ class LibrarySyncViewModel(
         ubisoftDiagnostics: String? = null,
         ubisoftTwoFactorPending: Boolean = false,
         ubisoftTwoFactorHint: String? = null,
+        ubisoftLoginUrl: String? = null,
         steamDiagnostics: String? = null,
         errorMessage: String?,
     ): LibraryUiState {
@@ -470,6 +478,7 @@ class LibrarySyncViewModel(
             showSteamLoginDialog = showSteamLogin,
             showGogLoginDialog = showGogLogin,
             showUbisoftLoginDialog = showUbisoftLogin,
+            ubisoftLoginUrl = ubisoftLoginUrl,
             isSyncingUbisoft = isSyncingUbisoft,
             ubisoftSession = ubisoftSession,
             showGogWebLoginDialog = showGogWebLogin,
@@ -750,84 +759,36 @@ class LibrarySyncViewModel(
         errorMessageFlow.value = message
     }
 
+    /**
+     * Opens Ubisoft's own sign-in page. The address needs the public ids Ubisoft's web client uses,
+     * which are read from Ubisoft's page first, so the app carries no copy of them.
+     */
     fun openUbisoftLogin() {
         errorMessageFlow.value = null
+        ubisoftLoginUrlFlow.value = ubisoftRepository.webLoginUrl()
         showUbisoftLoginDialogFlow.value = true
     }
 
     fun dismissUbisoftLogin() {
         showUbisoftLoginDialogFlow.value = false
-        ubisoftTwoFactorPendingFlow.value = false
-        ubisoftTwoFactorHintFlow.value = null
-        pendingUbisoftTwoFactorTicket = null
+        ubisoftLoginUrlFlow.value = null
+    }
+
+    /** Ubisoft's page handed the session back: store it and read the library. */
+    fun completeUbisoftWebLogin(session: UbisoftSession) {
+        showUbisoftLoginDialogFlow.value = false
+        ubisoftLoginUrlFlow.value = null
+        if (isSyncingUbisoftFlow.value) return
+        val stamped = session.copy(lastSyncedLabel = "Never")
+        ubisoftSessionFlow.value = stamped
+        persistCurrentState()
+        viewModelScope.launch { performUbisoftSync(stamped) }
     }
 
     /**
      * Ubisoft hands back a session ticket rather than an access token, so the credentials go to
      * Ubisoft once from the sign-in sheet and only the ticket is stored.
      */
-    fun completeUbisoftLogin(email: String, password: String) {
-        if (isSyncingUbisoftFlow.value) return
-        viewModelScope.launch {
-            isSyncingUbisoftFlow.value = true
-            errorMessageFlow.value = null
-            ubisoftRepository.signIn(email, password).fold(
-                onSuccess = { result ->
-                    when (result) {
-                        is UbisoftSignInResult.TwoFactorRequired -> {
-                            // The account has two-step verification on: hold the 2FA ticket and
-                            // ask for the code instead of failing the sign-in.
-                            pendingUbisoftTwoFactorTicket = result.twoFactorTicket
-                            ubisoftTwoFactorPendingFlow.value = true
-                            ubisoftTwoFactorHintFlow.value = result.preference
-                            errorMessageFlow.value = null
-                            isSyncingUbisoftFlow.value = false
-                        }
-                        is UbisoftSignInResult.Success -> {
-                            showUbisoftLoginDialogFlow.value = false
-                            ubisoftTwoFactorPendingFlow.value = false
-                            ubisoftTwoFactorHintFlow.value = null
-                            pendingUbisoftTwoFactorTicket = null
-                            val stamped = result.session.copy(lastSyncedLabel = "Never")
-                            ubisoftSessionFlow.value = stamped
-                            persistCurrentState()
-                            performUbisoftSync(stamped)
-                        }
-                    }
-                },
-                onFailure = { throwable ->
-                    errorMessageFlow.value = throwable.message ?: "Ubisoft sign-in failed."
-                    isSyncingUbisoftFlow.value = false
-                },
-            )
-        }
-    }
-
-    fun completeUbisoftTwoFactor(code: String) {
-        val ticket = pendingUbisoftTwoFactorTicket ?: return
-        if (isSyncingUbisoftFlow.value) return
-        viewModelScope.launch {
-            isSyncingUbisoftFlow.value = true
-            errorMessageFlow.value = null
-            ubisoftRepository.completeTwoFactor(ticket, code).fold(
-                onSuccess = { session ->
-                    showUbisoftLoginDialogFlow.value = false
-                    ubisoftTwoFactorPendingFlow.value = false
-                    ubisoftTwoFactorHintFlow.value = null
-                    pendingUbisoftTwoFactorTicket = null
-                    val stamped = session.copy(lastSyncedLabel = "Never")
-                    ubisoftSessionFlow.value = stamped
-                    persistCurrentState()
-                    performUbisoftSync(stamped)
-                },
-                onFailure = { throwable ->
-                    errorMessageFlow.value = throwable.message ?: "That code did not work."
-                    isSyncingUbisoftFlow.value = false
-                },
-            )
-        }
-    }
-
     fun openGogWebLogin() {
         showGogLoginDialogFlow.value = false
         showGogWebLoginDialogFlow.value = true

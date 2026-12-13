@@ -250,6 +250,20 @@ class UbisoftRepository(
         ticket
     }
 
+    /**
+     * The address of Ubisoft's own sign-in page.
+     *
+     * The two ids are Ubisoft's public web-client identifiers, the same category as a client id
+     * with no secret: they name which application is asking, and they authorise nothing on their
+     * own. The app id is the one this repository already sends as Ubi-AppId, so the ticket the
+     * page mints belongs to the same application the library calls are made from. Nothing here is
+     * a secret, and nothing is read out of a Ubisoft binary.
+     */
+    fun webLoginUrl(): String =
+        "https://connect.ubisoft.com/login?appId=" + APP_ID +
+            "&genomeId=" + GENOME_ID +
+            "&lang=en-US&nextUrl=https%3A%2F%2Fconnect.ubisoft.com%2Fready"
+
     private suspend fun refreshedTicket(session: UbisoftSession): String {
         val response = client.put("https://public-ubiservices.ubi.com/v3/profiles/sessions") {
             sessionHeaders(session, "en-US")
@@ -462,6 +476,9 @@ class UbisoftRepository(
          * answer "operation not allowed". Confirmed against the live service.
          */
         const val APP_ID = "f68a4bb5-608a-4ff2-8123-be8ef797e0a6"
+
+        /** Ubisoft's public web-client genome id, published in the URLs its own club pages use. */
+        const val GENOME_ID = "954e66a0-be1b-4aa0-9690-fb75201e4e9e"
         private const val SESSIONS_URL = "https://public-ubiservices.ubi.com/v3/profiles/sessions"
         private const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/72.0.3626.121 Safari/537.36"

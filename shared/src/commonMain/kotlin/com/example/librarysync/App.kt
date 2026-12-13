@@ -22,7 +22,7 @@ import com.example.librarysync.domain.model.AppDestination
 import com.example.librarysync.ui.LibrarySyncViewModel
 import com.example.librarysync.ui.components.GameDetailBottomSheet
 import com.example.librarysync.ui.components.EaLoginDialog
-import com.example.librarysync.ui.components.UbisoftLoginDialog
+import com.example.librarysync.ui.components.UbisoftWebLoginDialog
 import com.example.librarysync.ui.components.GogPasswordDialog
 import com.example.librarysync.ui.components.GogWebLoginDialog
 import com.example.librarysync.ui.components.SteamLoginDialog
@@ -130,14 +130,15 @@ fun App() {
                     )
                 }
 
-                if (state.showUbisoftLoginDialog) {
-                    UbisoftLoginDialog(
-                        twoFactorPending = state.ubisoftTwoFactorPending,
-                        twoFactorHint = state.ubisoftTwoFactorHint,
-                        isSubmitting = state.isSyncingUbisoft,
+                // Ubisoft signs in on its own page, the same way EA does: no password field is
+                // drawn by this app.
+                val ubisoftLoginUrl = state.ubisoftLoginUrl
+                if (state.showUbisoftLoginDialog && ubisoftLoginUrl != null) {
+                    UbisoftWebLoginDialog(
+                        loginUrl = ubisoftLoginUrl,
                         onDismiss = viewModel::dismissUbisoftLogin,
-                        onSubmit = viewModel::completeUbisoftLogin,
-                        onSubmitCode = viewModel::completeUbisoftTwoFactor,
+                        onSignedIn = viewModel::completeUbisoftWebLogin,
+                        onError = viewModel::reportUbisoftLoginError,
                     )
                 }
 
