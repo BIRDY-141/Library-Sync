@@ -381,11 +381,14 @@ fun ExpressiveGameCard(
                 }
             }
 
+            // Breathing room: the text block used to sit on the card's bottom edge with the
+            // title, badge, last-played line and achievement row stacked tight. Each step now
+            // has its own gap, and the bottom padding keeps the progress wave off the edge.
             Column(
-                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = game.title,
                         style = MaterialTheme.typography.headlineSmall,
@@ -415,7 +418,7 @@ fun ExpressiveGameCard(
                 // Achievement Progress. GOG reports a percentage without counts, so the bar
                 // appears for its own figure too and the label says which shape it is.
                 if (hasAchievementFigure(game)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
