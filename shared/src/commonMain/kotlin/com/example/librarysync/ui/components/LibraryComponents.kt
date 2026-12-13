@@ -145,10 +145,13 @@ fun GameCoverArt(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     onCoverError: (() -> Unit)? = null,
+    // A shape-specific asset to try first, such as a portrait capsule for a narrow tile.
+    preferredUrl: String? = null,
 ) {
     val platformContext = LocalPlatformContext.current
-    val candidateUrls = remember(game.coverUrl, game.steamAppId) {
+    val candidateUrls = remember(game.coverUrl, game.steamAppId, preferredUrl) {
         buildList {
+            preferredUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
             game.coverUrl?.let { add(it) }
             game.steamAppId?.let { appId ->
                 add("https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/header.jpg")
@@ -642,13 +645,12 @@ fun CompactGameRow(
 }
 
 /**
- * Half-width card for the two-column layout: a poster-shaped cover, the title, the service badge
- * and the playtime. No achievement row, because at this width a bar and a count would crowd the
- * title; a game with no art or no playtime keeps the same shape and simply shows less.
+ * Half-width card for the grid: a portrait cover, the title, the service badge, the playtime and a
+ * bare achievement count. A game with no art or no figures keeps the same shape and shows less.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun HorizontalGameCard(
+fun GridGameCard(
     game: Game,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -672,6 +674,9 @@ fun HorizontalGameCard(
                     modifier = Modifier.fillMaxSize(),
                     compact = true,
                     onCoverError = onCoverError,
+                    // A genuine portrait capsule where the service has one, cropped wide art only
+                    // as the fallback.
+                    preferredUrl = game.portraitArtUrl,
                 )
             }
 

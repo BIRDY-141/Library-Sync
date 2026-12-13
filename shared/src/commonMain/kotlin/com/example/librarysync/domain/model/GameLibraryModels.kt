@@ -1,5 +1,6 @@
 package com.example.librarysync.domain.model
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
@@ -142,6 +143,32 @@ data class Game(
     val isPerfected: Boolean
         get() = totalAchievementsCount > 0 && unlockedAchievementsCount == totalAchievementsCount
 
+    /**
+     * The portrait art for a game, where the service publishes one. Steam ships a 600x900 library
+     * capsule; a service without a portrait asset returns null and the caller crops the wide art.
+     */
+    val portraitArtUrl: String?
+        get() {
+            val appId = steamAppId
+            if (appId != null) {
+                return "https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/library_600x900.jpg"
+            }
+            return null
+        }
+
+    /**
+     * The wide art for a game: the shape a half-width card needs. Steam's header and GOG's
+     * product card are both wide; anything else falls back to whatever cover the row carries.
+     */
+    val wideArtUrl: String?
+        get() {
+            val appId = steamAppId
+            if (appId != null) {
+                return "https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/header.jpg"
+            }
+            return coverUrl
+        }
+
     val formattedPlaytime: String
         get() = if (playtimeKnown) formatMinutes(playtimeMinutes) else "\u2014"
 
@@ -253,9 +280,10 @@ enum class GameSortOption(val label: String) {
 
 @Serializable
 enum class LibraryViewMode(val label: String, val description: String) {
-    CARDS("Standard", "Full-width cards"),
+    // The saved value from older builds is still "CARDS", and it is the same layout.
+    @SerialName("CARDS") STANDARD("Standard", "One full-width card per game"),
     COMPACT("Compact", "Dense rows, one game per line"),
-    HORIZONTAL("Horizontal", "Two cards side by side"),
+    GRID("Grid", "Two portrait cards per row"),
 }
 
 enum class AppDestination {

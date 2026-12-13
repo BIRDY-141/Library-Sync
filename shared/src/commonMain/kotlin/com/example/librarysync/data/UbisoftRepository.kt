@@ -240,6 +240,16 @@ class UbisoftRepository(
      * answer carries a new ticket and session id; if anything about it fails the caller keeps the
      * ticket it already had.
      */
+    /**
+     * Refreshes the Ubisoft ticket without touching the library. The refresh endpoint is the one
+     * the app already uses, so a stale session is replaced by a live one on launch.
+     */
+    suspend fun validateSession(session: UbisoftSession): Result<String> = runCatching {
+        val ticket = refreshedTicket(session)
+        if (ticket.isBlank()) throw Exception("Ubisoft session expired")
+        ticket
+    }
+
     private suspend fun refreshedTicket(session: UbisoftSession): String {
         val response = client.put("https://public-ubiservices.ubi.com/v3/profiles/sessions") {
             sessionHeaders(session, "en-US")

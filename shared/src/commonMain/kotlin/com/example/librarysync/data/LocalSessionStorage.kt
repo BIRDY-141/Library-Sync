@@ -18,7 +18,7 @@ data class PersistedAppState(
     val games: List<Game> = emptyList(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
-    val viewMode: LibraryViewMode = LibraryViewMode.CARDS,
+    val viewMode: LibraryViewMode = LibraryViewMode.GRID,
 )
 
 interface SessionStorage {

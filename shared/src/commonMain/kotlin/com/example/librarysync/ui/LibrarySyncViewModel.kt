@@ -45,7 +45,7 @@ data class LibraryUiState(
     val ubisoftSession: UbisoftSession? = null,
     val selectedPlatforms: Set<GamePlatform> = emptySet(),
     val sortOption: GameSortOption = GameSortOption.RECENTLY_PLAYED,
-    val viewMode: LibraryViewMode = LibraryViewMode.CARDS,
+    val viewMode: LibraryViewMode = LibraryViewMode.GRID,
     val searchQuery: String = "",
     val isSearchExpanded: Boolean = false,
     val selectedGame: Game? = null,
@@ -109,6 +109,9 @@ class LibrarySyncViewModel(
     private val showGogWebLoginDialogFlow = MutableStateFlow(false)
     private val showEaLoginDialogFlow = MutableStateFlow(false)
     private val eaDiagnosticsFlow = MutableStateFlow<String?>(null)
+    // Set only by the quiet session refresh on launch, so a stale login shows on its own card
+    // without a banner and without a sync.
+    private val steamDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val eaSessionFlow = MutableStateFlow(initialPersisted.eaSession)
     private val gogDiagnosticsFlow = MutableStateFlow<String?>(null)
     private val ubisoftSessionFlow = MutableStateFlow(initialPersisted.ubisoftSession)
@@ -168,6 +171,7 @@ class LibrarySyncViewModel(
         eaDiagnosticsFlow,
         eaSessionFlow,
         isSyncingEaFlow,
+        steamDiagnosticsFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val games = values[0] as? List<Game> ?: emptyList()
@@ -177,7 +181,7 @@ class LibrarySyncViewModel(
         val prefs = values[4] as? UiPreferences ?: UiPreferences(
             selectedPlatforms = emptySet(),
             sortOption = GameSortOption.RECENTLY_PLAYED,
-            viewMode = LibraryViewMode.CARDS,
+            viewMode = LibraryViewMode.GRID,
             searchQuery = "",
             isSearchExpanded = false,
             themeMode = ThemeMode.SYSTEM,
@@ -201,6 +205,7 @@ class LibrarySyncViewModel(
         val eaDiagnostics = values[20] as? String
         val eaSession = values[21] as? EaSession
         val isSyncingEa = values[22] as? Boolean ?: false
+        val steamDiagnostics = values[23] as? String
 
         buildUiState(
             games = games,
@@ -225,6 +230,7 @@ class LibrarySyncViewModel(
             eaDiagnostics = eaDiagnostics,
             eaSession = eaSession,
             isSyncingEa = isSyncingEa,
+            steamDiagnostics = steamDiagnostics,
             errorMessage = errorMessage,
         )
     }.stateIn(
@@ -257,6 +263,9 @@ class LibrarySyncViewModel(
     )
 
     init {
+        // One quiet check per connected login on launch. It never blocks the library, never sets
+        // a syncing flag, and says nothing at all when the session is fine.
+        viewModelScope.launch { refreshSessionsQuietly() }
         val persistedSession = initialPersisted.steamSession
         val persistedGames = initialPersisted.games
         val needsAchievementSync = persistedGames.isEmpty() ||
@@ -264,6 +273,51 @@ class LibrarySyncViewModel(
         if (persistedSession != null && needsAchievementSync) {
             syncAllConnected()
         }
+    }
+
+    /**
+     * Refreshes each connected service's session and token in the background. A success changes
+     * nothing on screen; only an expired login leaves a line on its own card, once.
+     */
+    private suspend fun refreshSessionsQuietly() {
+        steamSessionFlow.value?.let { session ->
+            steamRepository.validateSession(session).onFailure { error ->
+                if (looksExpired(error.message)) steamDiagnosticsFlow.value = "session expired"
+            }
+        }
+        gogSessionFlow.value?.let { session ->
+            val cookies = session.cookies?.takeIf { it.isNotBlank() }
+            if (cookies != null) {
+                gogRepository.fetchAccount(cookies).onFailure { error ->
+                    if (looksExpired(error.message)) gogDiagnosticsFlow.value = "session expired"
+                }
+            }
+        }
+        ubisoftSessionFlow.value?.let { session ->
+            ubisoftRepository.validateSession(session)
+                .onSuccess { ticket ->
+                    if (ticket.isNotBlank() && ticket != session.ticket) {
+                        ubisoftSessionFlow.value = session.copy(ticket = ticket)
+                        persistCurrentState()
+                    }
+                }
+                .onFailure { error ->
+                    if (looksExpired(error.message)) ubisoftDiagnosticsFlow.value = "session expired"
+                }
+        }
+        eaSessionFlow.value?.let { session ->
+            if (session.accessToken.isNotBlank()) {
+                eaRepository.fetchIdentity(session.accessToken).onFailure { error ->
+                    if (looksExpired(error.message)) eaDiagnosticsFlow.value = "session expired"
+                }
+            }
+        }
+    }
+
+    private fun looksExpired(message: String?): Boolean {
+        val text = message.orEmpty().lowercase()
+        return text.contains("expired") || text.contains("401") || text.contains("403") ||
+            text.contains("sign in")
     }
 
     private fun buildUiState(
@@ -289,12 +343,14 @@ class LibrarySyncViewModel(
         ubisoftDiagnostics: String? = null,
         ubisoftTwoFactorPending: Boolean = false,
         ubisoftTwoFactorHint: String? = null,
+        steamDiagnostics: String? = null,
         errorMessage: String?,
     ): LibraryUiState {
         val connections = GamePlatform.supported.map { platform ->
             when (platform) {
                 GamePlatform.STEAM -> PlatformConnection(
                     platform = GamePlatform.STEAM,
+                    diagnostics = steamDiagnostics,
                     isConnected = steamSession != null,
                     accountHandle = steamSession?.personaName,
                     accountId = steamSession?.steamId64,

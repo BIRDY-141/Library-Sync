@@ -67,7 +67,7 @@ import com.example.librarysync.domain.model.LibraryViewMode
 import com.example.librarysync.ui.LibraryUiState
 import com.example.librarysync.ui.components.CompactGameRow
 import com.example.librarysync.ui.components.ExpressiveGameCard
-import com.example.librarysync.ui.components.HorizontalGameCard
+import com.example.librarysync.ui.components.GridGameCard
 import com.example.librarysync.ui.components.PlatformFilterBar
 import com.example.librarysync.ui.components.PlatformIcon
 
@@ -336,50 +336,62 @@ fun LibraryScreen(
                 }
 
                 else -> {
-                    if (state.viewMode == LibraryViewMode.HORIZONTAL) {
-                        // Two per row, still one scrolling list, so the header items above keep
-                        // their place and a long library scrolls like any other.
-                        items(
-                            items = state.filteredGames.chunked(2),
-                            key = { pair -> pair.joinToString("|") { it.id } },
-                            contentType = { state.viewMode },
-                        ) { pair ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                pair.forEach { game ->
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        HorizontalGameCard(
-                                            game = game,
-                                            onClick = { onOpenGameDetail(game.id) },
-                                            onCoverError = { onCoverFailed(game.id) },
-                                        )
+                    when (state.viewMode) {
+                        LibraryViewMode.GRID -> {
+                            // Two per row, still one scrolling list, so the header items above
+                            // keep their place and a long library scrolls like any other.
+                            items(
+                                items = state.filteredGames.chunked(2),
+                                key = { pair -> state.viewMode.name + pair.joinToString("|") { it.id } },
+                                contentType = { state.viewMode },
+                            ) { pair ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    pair.forEach { game ->
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            GridGameCard(
+                                                game = game,
+                                                onClick = { onOpenGameDetail(game.id) },
+                                                onCoverError = { onCoverFailed(game.id) },
+                                            )
+                                        }
                                     }
-                                }
-                                // A lone last card keeps its half width instead of stretching.
-                                if (pair.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
+                                    // A lone last card keeps its half width instead of stretching.
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
-                    } else {
-                        items(
-                            items = state.filteredGames,
-                            key = { it.id },
-                            contentType = { state.viewMode },
-                        ) { game ->
-                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                if (state.viewMode == LibraryViewMode.CARDS) {
+
+                        LibraryViewMode.STANDARD -> {
+                            items(
+                                items = state.filteredGames,
+                                key = { it.id },
+                                contentType = { state.viewMode },
+                            ) { game ->
+                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                     ExpressiveGameCard(
                                         game = game,
                                         onClick = { onOpenGameDetail(game.id) },
                                         onCoverError = { onCoverFailed(game.id) },
                                     )
-                                } else {
+                                }
+                            }
+                        }
+
+                        LibraryViewMode.COMPACT -> {
+                            items(
+                                items = state.filteredGames,
+                                key = { it.id },
+                                contentType = { state.viewMode },
+                            ) { game ->
+                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                     CompactGameRow(
                                         game = game,
                                         onClick = { onOpenGameDetail(game.id) },

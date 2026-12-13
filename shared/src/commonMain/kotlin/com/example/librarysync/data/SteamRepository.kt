@@ -664,6 +664,25 @@ class SteamRepository(
         )
     }
 
+    /**
+     * A one-request check that the key and the account still work, used by the quiet refresh on
+     * launch. Nothing is fetched for the library here.
+     */
+    suspend fun validateSession(session: SteamSession): Result<Unit> = runCatching {
+        val apiKey = session.apiKey?.takeIf { it.isNotBlank() }
+            ?: throw Exception("Steam API key missing")
+        val response = client.get("https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/") {
+            parameter("key", apiKey)
+            parameter("steamids", session.steamId64)
+        }
+        if (response.status.value == 401 || response.status.value == 403) {
+            throw Exception("Steam session expired")
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Steam answered HTTP " + response.status.value)
+        }
+    }
+
     suspend fun resolveProfileByIdOrInput(
         rawInput: String,
         cookies: String? = null,
