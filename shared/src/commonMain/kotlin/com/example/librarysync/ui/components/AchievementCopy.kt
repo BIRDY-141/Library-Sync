@@ -97,3 +97,14 @@ fun achievementsLine(game: Game): String = when {
     game.platforms.firstOrNull() == GamePlatform.UBISOFT -> ""
     else -> noAchievementsLabel(game)
 }
+
+/**
+ * The shortest honest achievement figure, for the half-width card: a bare count where the service
+ * reports counts, its own percentage where it only reports that, and nothing otherwise.
+ */
+fun compactAchievementLabel(game: Game): String = when {
+    game.totalAchievementsCount > 0 ->
+        "${game.unlockedAchievementsCount}/${game.totalAchievementsCount}"
+    game.hasAchievementPercentOnly -> "${game.achievementPercentInt}%"
+    else -> ""
+}

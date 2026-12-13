@@ -713,6 +713,38 @@ fun HorizontalGameCard(
                         )
                     }
                 }
+                // A bare count, the smallest honest shape of the figure at half width.
+                if (compactAchievementLabel(game).isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (game.isPerfected) {
+                                Icons.Rounded.AutoAwesome
+                            } else {
+                                Icons.Rounded.EmojiEvents
+                            },
+                            contentDescription = null,
+                            tint = if (game.isPerfected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = compactAchievementLabel(game),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (game.isPerfected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
